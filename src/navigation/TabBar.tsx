@@ -1,4 +1,4 @@
-import { Tabs } from 'expo-router';
+import { router, Tabs } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -158,7 +158,16 @@ export function TabBar({ state, emitter, navigateToTab }: Props) {
           <ListRow title="Photo" subtitle="A moment from today" />
           <ListRow title="Voice note" subtitle="Say it out loud" />
         </View>
-        <Button label="Got it" onPress={() => setSharing(false)} />
+        <View style={{ gap: t.space.md }}>
+          <Button
+            label="Invite someone"
+            onPress={() => {
+              setSharing(false);
+              router.push('/invite/new');
+            }}
+          />
+          <Button label="Got it" variant="secondary" onPress={() => setSharing(false)} />
+        </View>
       </Sheet>
     </View>
   );

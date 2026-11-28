@@ -1,24 +1,21 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Button, Chip, Icon, Text, TextField, useToast } from '@/components';
+import { Button, Chip, Icon, Text, TextField } from '@/components';
 import { useDraft } from '@/onboarding/draft';
 import { addPhrase, AVOID_TOPICS, MAX_PHRASE_LENGTH, MAX_PHRASES } from '@/onboarding/questions';
 import { Step } from '@/onboarding/Step';
-import { useSession } from '@/session';
 import { useTheme } from '@/theme';
 
 // Optional question 3: topics Twig should never ask about. Pick from the list
-// or type your own. Continuing saves every answer and opens the app.
+// or type your own. Next comes inviting someone, which saves every answer.
 export default function AvoidScreen() {
   const t = useTheme();
-  const toast = useToast();
   const { draft, update } = useDraft();
-  const { finishOnboarding } = useSession();
   const [typed, setTyped] = useState('');
   // a fresh field after each add: some keyboards keep showing what was typed otherwise
   const [field, setField] = useState(0);
-  const [saving, setSaving] = useState(false);
 
   const add = () => {
     update({ avoidPhrases: addPhrase(draft.avoidPhrases, typed) });
@@ -32,20 +29,9 @@ export default function AvoidScreen() {
         : [...draft.avoidTopics, tag],
     });
 
-  const finish = async (skipThis: boolean) => {
-    setSaving(true);
-    try {
-      await finishOnboarding({
-        lifeStage: draft.lifeStage,
-        depth: draft.depth,
-        avoidTopics: skipThis ? [] : draft.avoidTopics,
-        avoidPhrases: skipThis ? [] : draft.avoidPhrases,
-      });
-      // the app moves on to Home by itself
-    } catch {
-      setSaving(false);
-      toast.show("That didn't save. Check your connection and try again.", { tone: 'error' });
-    }
+  const next = (skipThis: boolean) => {
+    if (skipThis) update({ avoidTopics: [], avoidPhrases: [] });
+    router.push('/connect');
   };
 
   const full = draft.avoidPhrases.length >= MAX_PHRASES;
@@ -55,8 +41,8 @@ export default function AvoidScreen() {
       eyebrow="About you · 3 of 3"
       title="Anything to leave out?"
       subtitle="Topics Twig should never ask about."
-      onSkip={() => finish(true)}
-      footer={<Button label="Continue" loading={saving} onPress={() => finish(false)} />}
+      onSkip={() => next(true)}
+      footer={<Button label="Continue" onPress={() => next(false)} />}
     >
       <View style={[styles.wrap, { gap: t.space.sm + t.space.xxs }]}>
         {AVOID_TOPICS.map((topic) => (
