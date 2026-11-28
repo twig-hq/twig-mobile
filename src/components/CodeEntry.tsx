@@ -37,6 +37,8 @@ type Props = {
   status?: 'normal' | 'error' | 'success';
   editable?: boolean;
   autoFocus?: boolean;
+  /** For a paste: picks the code out of longer text, like the whole message it came in. */
+  find?: (text: string) => string | null;
 };
 
 /**
@@ -55,6 +57,7 @@ export const CodeEntry = forwardRef<ComponentRef<typeof TextInput>, Props>(funct
     status = 'normal',
     editable = true,
     autoFocus,
+    find,
   },
   ref,
 ) {
@@ -65,7 +68,9 @@ export const CodeEntry = forwardRef<ComponentRef<typeof TextInput>, Props>(funct
   const active = focused && status === 'normal' ? Math.min(value.length, length - 1) : -1;
 
   const change = (text: string) => {
-    const code = cleanCode(text, alphabet, length);
+    // more than one character at once is a paste or autofill
+    const found = find && text.length > value.length + 1 ? find(text) : null;
+    const code = cleanCode(found ?? text, alphabet, length);
     onChangeText(code);
     if (code.length === length && value.length < length) onComplete?.(code);
   };

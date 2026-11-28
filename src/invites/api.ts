@@ -49,26 +49,60 @@ export async function createInvite(their: Their, label: string): Promise<{ ok: t
   };
 }
 
-/** Your invites that nobody has used or cancelled, including ones that ran out in the last 30 days. */
-export async function listInvites(now = Date.now()): Promise<{ ok: true; invites: Invite[] } | Failed> {
+/** Someone who joined with one of your invites. */
+export type Joined = {
+  inviteId: string;
+  /** What you call them. */
+  label: string;
+  personId: string;
+  relationshipId: string;
+  acceptedAt: string;
+};
+
+/** How long after someone joins the app still tells you about it. */
+export const JOINED_DAYS = 7;
+
+/**
+ * Your invites that nobody has used or cancelled, including ones that ran out
+ * in the last 30 days, and the ones used in the last week.
+ */
+export async function listInvites(
+  now = Date.now(),
+): Promise<{ ok: true; invites: Invite[]; joined: Joined[] } | Failed> {
   const result = await supabase
     .from('relationship_invites')
-    .select('id, invitee_label, inviter_role, expires_at, created_at')
-    .is('accepted_at', null)
+    .select(
+      'id, invitee_label, inviter_role, expires_at, created_at, accepted_at, accepted_by, relationship_id',
+    )
     .is('revoked_at', null)
+    .or(`accepted_at.is.null,accepted_at.gt.${new Date(now - JOINED_DAYS * DAY_MS).toISOString()}`)
     .gt('expires_at', new Date(now - KEEP_EXPIRED_DAYS * DAY_MS).toISOString())
     .order('created_at', { ascending: false });
   if (result.error) return { ok: false, problem: problemOf(result) };
-  return {
-    ok: true,
-    invites: result.data.map((row) => ({
+  const invites: Invite[] = [];
+  const joined: Joined[] = [];
+  for (const row of result.data) {
+    if (row.accepted_at) {
+      if (row.accepted_by && row.relationship_id) {
+        joined.push({
+          inviteId: row.id,
+          label: row.invitee_label,
+          personId: row.accepted_by,
+          relationshipId: row.relationship_id,
+          acceptedAt: row.accepted_at,
+        });
+      }
+      continue;
+    }
+    invites.push({
       id: row.id,
       label: row.invitee_label,
       their: theirRole(row.inviter_role),
       expiresAt: row.expires_at,
       createdAt: row.created_at,
-    })),
-  };
+    });
+  }
+  return { ok: true, invites, joined };
 }
 
 /** Stops the code from working. An invite that is already used or cancelled counts as done. */

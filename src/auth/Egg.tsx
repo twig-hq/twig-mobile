@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
@@ -48,6 +48,8 @@ type Props = {
   wobble?: boolean;
   /** Width in points. The height follows. */
   size?: number;
+  /** What comes out when it hatches, drawn in the same 120 x 140 box. A chick if left out. */
+  inside?: ReactNode;
 };
 
 /**
@@ -55,7 +57,7 @@ type Props = {
  * code is typed and hatches when the code is right. Decoration only: the
  * screen's words say the same things, so screen readers skip it.
  */
-export function Egg({ cracks = 0, mood = 'waiting', wobble = false, size = 60 }: Props) {
+export function Egg({ cracks = 0, mood = 'waiting', wobble = false, size = 60, inside }: Props) {
   const t = useTheme();
   const { reduceMotion } = useMotion();
   const hatched = mood === 'hatched';
@@ -109,6 +111,9 @@ export function Egg({ cracks = 0, mood = 'waiting', wobble = false, size = 60 }:
   }, [wobbling, sway]);
 
   const lerp = (to: number) => out.interpolate({ inputRange: [0, 1], outputRange: [0, to * u] });
+  // with someone's own bird inside, the shell flies off and fades, as on the canvas
+  const away = inside !== undefined;
+  const fade = out.interpolate({ inputRange: [0, 0.45, 1], outputRange: [1, 1, 0] });
 
   return (
     <Animated.View
@@ -148,32 +153,50 @@ export function Egg({ cracks = 0, mood = 'waiting', wobble = false, size = 60 }:
               },
             ]}
           >
-            <Animated.Image source={img.chick} style={[styles.layer, box]} />
-            <Svg {...box} viewBox="0 0 120 140" style={styles.layer}>
-              <Path d={TUFT} {...pen} />
-              <Circle cx={52} cy={66} r={3} fill={t.colors.pen} />
-              <Circle cx={68} cy={66} r={3} fill={t.colors.pen} />
-              <Path
-                d={BEAK}
-                fill={palette.orange}
-                stroke={t.colors.pen}
-                strokeWidth={1.8}
-                strokeLinejoin="round"
-              />
-            </Svg>
+            {inside ?? (
+              <>
+                <Animated.Image source={img.chick} style={[styles.layer, box]} />
+                <Svg {...box} viewBox="0 0 120 140" style={styles.layer}>
+                  <Path d={TUFT} {...pen} />
+                  <Circle cx={52} cy={66} r={3} fill={t.colors.pen} />
+                  <Circle cx={68} cy={66} r={3} fill={t.colors.pen} />
+                  <Path
+                    d={BEAK}
+                    fill={palette.orange}
+                    stroke={t.colors.pen}
+                    strokeWidth={1.8}
+                    strokeLinejoin="round"
+                  />
+                </Svg>
+              </>
+            )}
           </Animated.View>
-          <Animated.Image source={img.bottom} style={[styles.layer, box]} />
+          <Animated.Image
+            source={img.bottom}
+            style={[
+              styles.layer,
+              box,
+              // a real bird steps out of the shell, which falls away
+              away && { opacity: fade, transform: [{ translateY: lerp(10) }] },
+            ]}
+          />
           <Animated.Image
             source={img.top}
             style={[
               styles.layer,
               box,
               {
+                opacity: away ? fade : 1,
                 transformOrigin: [40 * u, 60 * u, 0],
                 transform: [
-                  { translateX: lerp(-16) },
-                  { translateY: lerp(-30) },
-                  { rotate: out.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-26deg'] }) },
+                  { translateX: lerp(away ? -18 : -16) },
+                  { translateY: lerp(away ? -44 : -30) },
+                  {
+                    rotate: out.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['0deg', away ? '-48deg' : '-26deg'],
+                    }),
+                  },
                 ],
               },
             ]}
