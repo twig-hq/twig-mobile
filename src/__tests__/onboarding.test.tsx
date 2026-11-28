@@ -6,12 +6,14 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import AvoidScreen from '@/app/(onboarding)/avoid';
 import MeetScreen from '@/app/(onboarding)/bird';
+import ConnectScreen from '@/app/(onboarding)/connect';
 import DepthScreen from '@/app/(onboarding)/depth';
 import NameScreen from '@/app/(onboarding)/index';
 import LifeScreen from '@/app/(onboarding)/life';
 import PrintScreen from '@/app/(onboarding)/print';
 import { printNumber } from '@/birds';
 import { ToastProvider } from '@/components';
+import { InvitesContext, type InvitesValue } from '@/invites/InvitesProvider';
 import { DraftProvider, startingName, type Draft } from '@/onboarding/draft';
 import { addPhrase, MAX_PHRASES } from '@/onboarding/questions';
 import { nearestStop, stopX, twigPath } from '@/onboarding/twig';
@@ -47,21 +49,35 @@ function session(change: Partial<SessionValue> = {}): SessionValue {
   };
 }
 
+const noInvites: InvitesValue = {
+  invites: [],
+  problem: null,
+  reload: jest.fn(),
+  create: jest.fn(),
+  cancel: jest.fn(),
+  renew: jest.fn(),
+  codeFor: jest.fn(async () => null),
+};
+
 function Wrap({
   value,
   initial,
+  invites = noInvites,
   children,
 }: {
   value: SessionValue;
   initial?: Partial<Draft>;
+  invites?: InvitesValue;
   children: ReactNode;
 }) {
   return (
     <SafeAreaProvider initialMetrics={metrics}>
       <SessionContext.Provider value={value}>
-        <ToastProvider>
-          <DraftProvider initial={initial}>{children}</DraftProvider>
-        </ToastProvider>
+        <InvitesContext.Provider value={invites}>
+          <ToastProvider>
+            <DraftProvider initial={initial}>{children}</DraftProvider>
+          </ToastProvider>
+        </InvitesContext.Provider>
       </SessionContext.Provider>
     </SafeAreaProvider>
   );
@@ -294,11 +310,13 @@ describe('the questions', () => {
     expect(push).toHaveBeenCalledWith('/avoid');
   });
 
-  it('saves every answer, picked and typed topics included, and finishes', async () => {
+  it('moves on to inviting someone, which saves every answer, picked and typed topics included', async () => {
     const value = session();
+    // both screens share one draft, as they do inside the onboarding layout
     await render(
       <Wrap value={value} initial={{ ...answered, lifeStage: 'working', depth: 1 }}>
         <AvoidScreen />
+        <ConnectScreen />
       </Wrap>,
     );
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Politics' }));
@@ -310,6 +328,9 @@ describe('the questions', () => {
     // and take one back
     await fireEvent.press(screen.getByRole('button', { name: 'my ex, added by you. Remove' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(push).toHaveBeenCalledWith('/connect');
+    expect(value.finishOnboarding).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Do this later' }));
     expect(value.finishOnboarding).toHaveBeenCalledWith({
       lifeStage: 'working',
       depth: 1,
@@ -318,20 +339,69 @@ describe('the questions', () => {
     });
   });
 
-  it('skipping the last question still finishes, without topics', async () => {
+  it('skipping the last question leaves the topics out', async () => {
     const value = session();
     await render(
       <Wrap value={value} initial={{ ...answered, avoidTopics: ['health'] }}>
         <AvoidScreen />
+        <ConnectScreen />
       </Wrap>,
     );
     await fireEvent.press(screen.getByRole('button', { name: 'Skip' }));
+    expect(push).toHaveBeenCalledWith('/connect');
+    await fireEvent.press(screen.getByRole('button', { name: 'Do this later' }));
     expect(value.finishOnboarding).toHaveBeenCalledWith({
       lifeStage: null,
       depth: 2,
       avoidTopics: [],
       avoidPhrases: [],
     });
+  });
+});
+
+describe('finding your people', () => {
+  it('opens the invite screen, and once someone is invited, lists them and says Continue', async () => {
+    const value = session();
+    const invites: InvitesValue = {
+      ...noInvites,
+      invites: [
+        {
+          id: 'i1',
+          label: 'Mom',
+          their: 'parent',
+          expiresAt: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
+    await render(
+      <Wrap value={value} invites={invites}>
+        <ConnectScreen />
+      </Wrap>,
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Invite someone. Send them a code to join you.' }),
+    );
+    expect(push).toHaveBeenCalledWith('/invite/new');
+    expect(screen.getByText('Mom')).toBeTruthy();
+    expect(screen.getByText('7 days left')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(value.finishOnboarding).toHaveBeenCalled();
+  });
+
+  it('says so when the answers do not save', async () => {
+    const value = session({ finishOnboarding: jest.fn(async () => Promise.reject(new Error('offline'))) });
+    await render(
+      <Wrap value={value}>
+        <ConnectScreen />
+      </Wrap>,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Do this later' }));
+    expect(
+      screen.getByText("That didn't save. Check your connection and try again.", {
+        includeHiddenElements: true,
+      }),
+    ).toBeTruthy();
   });
 });
 

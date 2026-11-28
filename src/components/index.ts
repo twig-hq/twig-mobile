@@ -8,6 +8,7 @@ export { Icon, type IconName } from './Icon';
 export { ListRow } from './ListRow';
 export { ScreenHeader } from './ScreenHeader';
 export { Sheet } from './Sheet';
+export { SmallButton } from './SmallButton';
 export { EmptyView, ErrorView, LoadingView } from './StateViews';
 export { Text } from './Text';
 export { TextField } from './TextField';

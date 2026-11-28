@@ -53,6 +53,34 @@ export function Pop({ animate, children }: { animate: boolean; children: ReactNo
   );
 }
 
+/** Fades its child in as it rises a little into place, once, when it first appears. */
+export function Arrive({ delay = 0, children }: { delay?: number; children: ReactNode }) {
+  const { reduceMotion } = useMotion();
+  const [p] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
+  useEffect(() => {
+    if (reduceMotion) return;
+    const go = Animated.timing(p, {
+      toValue: 1,
+      duration: 360,
+      delay,
+      easing: SOFT,
+      useNativeDriver: NATIVE_DRIVER,
+    });
+    go.start();
+    return () => go.stop();
+  }, [p, delay, reduceMotion]);
+  return (
+    <Animated.View
+      style={{
+        opacity: p,
+        transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
 /** True once `value` has changed since the component first appeared. */
 export function useChanged(value: unknown): boolean {
   const [prev, setPrev] = useState(value);

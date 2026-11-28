@@ -15,6 +15,8 @@ type Props = {
   eyebrow?: string;
   /** The questions: a Skip action at the top right. */
   onSkip?: () => void;
+  /** Another text action at the top right instead of Skip, like Done. */
+  action?: { label: string; onPress: () => void; accessibilityHint?: string };
   title: string;
   subtitle?: string;
   /** The buttons at the bottom, which stay in view while the rest scrolls. */
@@ -25,7 +27,17 @@ type Props = {
 };
 
 /** One onboarding screen: back, "Step 2 of 3", a heading, the content and the buttons. */
-export function Step({ step, eyebrow, onSkip, title, subtitle, footer, children, back = true }: Props) {
+export function Step({
+  step,
+  eyebrow,
+  onSkip,
+  action,
+  title,
+  subtitle,
+  footer,
+  children,
+  back = true,
+}: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (
@@ -33,9 +45,10 @@ export function Step({ step, eyebrow, onSkip, title, subtitle, footer, children,
       <ScreenHeader
         onBack={back ? () => router.back() : undefined}
         action={
-          onSkip
+          action ??
+          (onSkip
             ? { label: 'Skip', onPress: onSkip, accessibilityHint: 'Leaves this question unanswered' }
-            : undefined
+            : undefined)
         }
         right={
           step ? (

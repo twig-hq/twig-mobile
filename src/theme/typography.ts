@@ -59,6 +59,8 @@ export const text = {
   },
   /** One character in the 8-character code entry. */
   code: { fontFamily: fonts.bold, fontSize: 22, lineHeight: 28 },
+  /** A whole invite code to read out or copy, like "K7QM 2XRT". */
+  bigCode: { fontFamily: fonts.bold, fontSize: 34, lineHeight: 42, letterSpacing: 4 },
 } satisfies Record<string, TextToken>;
 
 export type TextVariant = keyof typeof text;
