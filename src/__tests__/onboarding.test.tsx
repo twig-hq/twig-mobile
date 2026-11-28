@@ -19,6 +19,12 @@ import { addPhrase, MAX_PHRASES } from '@/onboarding/questions';
 import { nearestStop, stopX, twigPath } from '@/onboarding/twig';
 import { SessionContext, type SessionValue } from '@/session';
 
+// Find your people lists who you are connected with; nobody, in these tests
+jest.mock('@/people/connections', () => ({
+  ...jest.requireActual('@/people/connections'),
+  useConnections: () => ({ connections: [], problem: null, reload: jest.fn() }),
+}));
+
 const metrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
   insets: { top: 47, left: 0, right: 0, bottom: 34 },
@@ -57,6 +63,8 @@ const noInvites: InvitesValue = {
   cancel: jest.fn(),
   renew: jest.fn(),
   codeFor: jest.fn(async () => null),
+  joined: [],
+  markSeen: jest.fn(),
 };
 
 function Wrap({

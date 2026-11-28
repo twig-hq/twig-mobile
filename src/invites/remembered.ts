@@ -38,3 +38,28 @@ export function rememberedCodes(store: Store = sessionStorage) {
 }
 
 export const codes = rememberedCodes();
+
+const SEEN = 'twig.joined-seen.v1';
+
+/** The invites whose "joined!" moment this phone has already shown. */
+export function seenJoins(store: Store = sessionStorage) {
+  const read = async (): Promise<string[]> => {
+    try {
+      const raw = await store.getItem(SEEN);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  return {
+    read,
+    async add(id: string): Promise<void> {
+      const ids = await read();
+      // the last 50 is plenty: the app only tells you about the past week
+      if (!ids.includes(id)) await store.setItem(SEEN, JSON.stringify([...ids, id].slice(-50)));
+    },
+  };
+}
+
+export const seen = seenJoins();

@@ -53,6 +53,11 @@ jest.mock('@/invites/remembered', () => {
     }),
   };
 });
+// nobody is connected yet in these tests
+jest.mock('@/people/connections', () => ({
+  ...jest.requireActual('@/people/connections'),
+  useConnections: () => ({ connections: [], problem: null, reload: jest.fn() }),
+}));
 const mockParams = jest.fn(() => ({}) as { id?: string });
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -115,6 +120,8 @@ function invites(change: Partial<InvitesValue> = {}): InvitesValue {
     cancel: jest.fn(async () => ({ ok: true as const })),
     renew: jest.fn(async () => ({ ok: true as const, id: 'i3' })),
     codeFor: jest.fn(async () => CODE),
+    joined: [],
+    markSeen: jest.fn(),
     ...change,
   };
 }
@@ -146,7 +153,7 @@ function Wrap({
 function query(result: unknown) {
   const calls: [string, unknown[]][] = [];
   const q: Record<string, unknown> = {};
-  for (const name of ['select', 'is', 'gt', 'order']) {
+  for (const name of ['select', 'is', 'gt', 'or', 'order', 'neq', 'eq']) {
     q[name] = (...args: unknown[]) => {
       calls.push([name, args]);
       return q;
@@ -240,7 +247,7 @@ describe('talking to Twig', () => {
     expect(inviteMessages.tooMany).toMatch(/10 invites/);
   });
 
-  it('lists only invites nobody has used or cancelled, from the last 30 days', async () => {
+  it('lists the invites still waiting, and the ones used in the last week', async () => {
     const { q, calls } = query({
       data: [
         {
@@ -249,6 +256,19 @@ describe('talking to Twig', () => {
           inviter_role: 'child',
           expires_at: '2026-11-30T12:00:00Z',
           created_at: '2026-11-23T12:00:00Z',
+          accepted_at: null,
+          accepted_by: null,
+          relationship_id: null,
+        },
+        {
+          id: 'i0',
+          invitee_label: 'Dad',
+          inviter_role: 'child',
+          expires_at: '2026-11-28T12:00:00Z',
+          created_at: '2026-11-21T12:00:00Z',
+          accepted_at: '2026-11-22T09:00:00Z',
+          accepted_by: 'dad',
+          relationship_id: 'r1',
         },
       ],
       error: null,
@@ -257,8 +277,11 @@ describe('talking to Twig', () => {
     from.mockReturnValue(q);
     const result = await listInvites(NOW);
     expect(from).toHaveBeenCalledWith('relationship_invites');
-    expect(calls).toContainEqual(['is', ['accepted_at', null]]);
     expect(calls).toContainEqual(['is', ['revoked_at', null]]);
+    expect(calls).toContainEqual([
+      'or',
+      [`accepted_at.is.null,accepted_at.gt.${new Date(NOW - 7 * DAY_MS).toISOString()}`],
+    ]);
     expect(calls).toContainEqual(['gt', ['expires_at', new Date(NOW - 30 * DAY_MS).toISOString()]]);
     expect(result).toEqual({
       ok: true,
@@ -269,6 +292,15 @@ describe('talking to Twig', () => {
           their: 'parent',
           expiresAt: '2026-11-30T12:00:00Z',
           createdAt: '2026-11-23T12:00:00Z',
+        },
+      ],
+      joined: [
+        {
+          inviteId: 'i0',
+          label: 'Dad',
+          personId: 'dad',
+          relationshipId: 'r1',
+          acceptedAt: '2026-11-22T09:00:00Z',
         },
       ],
     });
@@ -528,6 +560,6 @@ describe('Your people', () => {
         <PeopleTab />
       </Wrap>,
     );
-    expect(screen.getByText("Your invites didn't load. Check your connection and try again.")).toBeTruthy();
+    expect(screen.getByText("Your people didn't load. Check your connection and try again.")).toBeTruthy();
   });
 });

@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 
 import { ToastProvider } from '@/components';
 import { InvitesProvider } from '@/invites/InvitesProvider';
+import { JoinedWatcher } from '@/invites/JoinedWatcher';
 import { AccountError } from '@/session/AccountError';
 import { SessionProvider, useSession } from '@/session';
 import { fontFiles, useTheme } from '@/theme';
@@ -23,10 +24,10 @@ export default function RootLayout() {
 
 // Signed-out people only reach the (auth) screens, people who have not
 // finished onboarding only reach (onboarding), and everyone else reaches the
-// tabs and Settings (the rule is statusFor in src/session). Making and
-// sharing an invite opens from the end of onboarding and from Your people, so
-// anyone signed in reaches it. The development screens and invite links are
-// open to all.
+// tabs and Settings (the rule is statusFor in src/session). Inviting and
+// joining open from the end of onboarding and from Your people, so anyone
+// signed in reaches them. The development screens and invite links are open
+// to all.
 function Shell() {
   const [loaded, error] = useFonts(fontFiles);
   const theme = useTheme();
@@ -71,12 +72,16 @@ function Shell() {
               <Stack.Protected guard={status === 'signedIn' || status === 'onboarding'}>
                 <Stack.Screen name="invite/new" />
                 <Stack.Screen name="invite/share" />
+                <Stack.Screen name="invite/join" />
+                <Stack.Screen name="invite/joined" options={{ gestureEnabled: false }} />
+                <Stack.Screen name="invite/hatched" options={{ presentation: 'fullScreenModal' }} />
               </Stack.Protected>
               <Stack.Protected guard={status === 'signedOut'}>
                 <Stack.Screen name="(auth)" />
               </Stack.Protected>
             </Stack>
           )}
+          <JoinedWatcher />
         </InvitesProvider>
       </ToastProvider>
     </ThemeProvider>
