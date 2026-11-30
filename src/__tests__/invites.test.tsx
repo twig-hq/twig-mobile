@@ -516,7 +516,7 @@ describe('Your people', () => {
       </Wrap>,
     );
     expect(list.reload).toHaveBeenCalled();
-    expect(screen.getByText('No one here yet')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'It is quiet on your twig' })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Invite someone' }));
     expect(push).toHaveBeenCalledWith('/invite/new');
   });

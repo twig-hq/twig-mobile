@@ -34,6 +34,8 @@ type Props = {
   bare?: boolean;
   /** How many ridges to draw, from the middle out (all 15 by default). Onboarding grows the print with it. */
   rings?: number;
+  /** Eyes shut: the bird of a paused pair. */
+  asleep?: boolean;
   /** What screen readers say. Leave it out when the bird is decoration next to a name. */
   accessibilityLabel?: string;
 };
@@ -69,6 +71,7 @@ export const Bird = memo(function Bird({
   flipped = false,
   bare = false,
   rings,
+  asleep = false,
   accessibilityLabel,
 }: Props) {
   // pen lines are ink on cream, and cream on the dark background
@@ -133,7 +136,11 @@ export const Bird = memo(function Bird({
             <Group layer={<Wobble {...PEN_WOBBLE} />}>
               <Path path={PEN.beak} color={palette.orange} />
               <Path path={PEN.beak} {...pen} />
-              <Circle cx={PEN.eye.cx} cy={PEN.eye.cy} r={PEN.eye.r} color={ink} />
+              {asleep ? (
+                <Path path={PEN.sleepingEye} {...pen} />
+              ) : (
+                <Circle cx={PEN.eye.cx} cy={PEN.eye.cy} r={PEN.eye.r} color={ink} />
+              )}
               <Path path={PEN.wing} {...pen} />
               <Path path={PEN.tail} {...pen} />
               <Path path={PEN.legs} {...pen} />

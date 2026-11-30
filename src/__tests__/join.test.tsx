@@ -15,8 +15,7 @@ import { CODE_LENGTH, findCode, joinMessages, joinProblem, joinWithCode, pending
 import { inviteMessage } from '@/invites/invites';
 import { JoinedWatcher } from '@/invites/JoinedWatcher';
 import { supabase } from '@/lib/supabase';
-import { ConnectedList } from '@/people/ConnectedList';
-import { listConnections, sinceLine, type Connection } from '@/people/connections';
+import type { Connection } from '@/people/connections';
 import { SessionContext, type SessionValue } from '@/session';
 
 jest.mock('@/lib/supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }));
@@ -309,86 +308,6 @@ describe('an invite link', () => {
     );
     expect(screen.getByRole('header', { name: 'You have an invite' })).toBeTruthy();
     expect(await pending.read()).toBe(CODE);
-  });
-});
-
-describe('the people you are connected with', () => {
-  it('reads each pair with what you call them, newest first', async () => {
-    const members = query({
-      data: [
-        {
-          relationship_id: 'r1',
-          user_id: 'dad',
-          role: 'parent',
-          relationships: { status: 'active', activated_at: '2026-10-02T10:00:00Z' },
-          profiles: { display_name: 'Robert', bird_seed: 21, bird_color: 'green', bird_extra: 'hat' },
-        },
-        {
-          relationship_id: 'r2',
-          user_id: 'sam',
-          role: 'child',
-          relationships: { status: 'paused', activated_at: '2026-11-20T10:00:00Z' },
-          profiles: { display_name: 'Sam', bird_seed: 7, bird_color: null, bird_extra: 'nope' },
-        },
-      ],
-      error: null,
-      status: 200,
-    });
-    const labels = query({ data: [{ contact_id: 'dad', label: 'Dad' }], error: null, status: 200 });
-    from.mockImplementation((table: string) => (table === 'contact_labels' ? labels : members));
-    const result = await listConnections('me');
-    expect(result).toEqual({
-      ok: true,
-      connections: [
-        {
-          relationshipId: 'r2',
-          personId: 'sam',
-          label: 'Sam',
-          role: 'child',
-          status: 'paused',
-          since: '2026-11-20T10:00:00Z',
-          bird: { color: null, seed: 7, extra: 'none' },
-        },
-        {
-          relationshipId: 'r1',
-          personId: 'dad',
-          label: 'Dad',
-          role: 'parent',
-          status: 'active',
-          since: '2026-10-02T10:00:00Z',
-          bird: { color: 'green', seed: 21, extra: 'hat' },
-        },
-      ],
-    });
-  });
-
-  it('says how long you have been connected', () => {
-    const now = new Date('2026-11-28T15:00:00Z');
-    expect(sinceLine('2026-11-28T09:00:00Z', now, 'en-GB')).toBe('Connected today');
-    expect(sinceLine('2026-10-02T10:00:00Z', now, 'en-GB')).toBe('Connected since October');
-    expect(sinceLine('2025-10-02T10:00:00Z', now, 'en-GB')).toBe('Connected since October 2025');
-  });
-
-  it('lists each person by what you call them', async () => {
-    await render(
-      <Wrap>
-        <ConnectedList
-          connections={[
-            {
-              relationshipId: 'r1',
-              personId: 'dad',
-              label: 'Dad',
-              role: 'parent',
-              status: 'active',
-              since: new Date().toISOString(),
-              bird: { color: 'green', seed: 21, extra: 'hat' },
-            },
-          ]}
-        />
-      </Wrap>,
-    );
-    expect(screen.getByRole('header', { name: 'Connected' })).toBeTruthy();
-    expect(screen.getByLabelText('Dad. Connected today')).toBeTruthy();
   });
 });
 

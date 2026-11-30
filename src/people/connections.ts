@@ -18,39 +18,110 @@ export type Connection = {
   /** Who they are in this pair. */
   role: 'parent' | 'child';
   status: 'active' | 'paused' | 'ended';
+  /** When the pair started. */
   since: string;
+  /** When it was paused or ended; the start for an active pair. */
+  statusSince: string;
+  /** For an ended pair: whether both can still read their history, or someone left. */
+  endedMode: 'kept_history' | 'withdrawn' | null;
+  /** Their own time zone, from their profile. */
+  timeZone: string;
+  /** You muted notifications from this pair. */
+  muted: boolean;
   bird: BirdLook;
 };
+
+const ORDER = { active: 0, paused: 1, ended: 2 } as const;
 
 export async function listConnections(me: string): Promise<{ ok: true; connections: Connection[] } | Failed> {
   const members = await supabase
     .from('relationship_members')
     .select(
-      'relationship_id, user_id, role, relationships(status, activated_at), profiles(display_name, bird_seed, bird_color, bird_extra)',
+      'relationship_id, user_id, role, relationships(status, activated_at, status_changed_at, ended_mode), profiles(display_name, timezone, bird_seed, bird_color, bird_extra)',
     )
     .neq('user_id', me);
   if (members.error) return { ok: false, problem: problemOf(members) };
   const labels = await supabase.from('contact_labels').select('contact_id, label').eq('owner_id', me);
   if (labels.error) return { ok: false, problem: problemOf(labels) };
   const named = new Map(labels.data.map((l) => [l.contact_id, l.label]));
+  const prefs = await supabase
+    .from('relationship_preferences')
+    .select('relationship_id, notifications_muted')
+    .eq('user_id', me);
+  if (prefs.error) return { ok: false, problem: problemOf(prefs) };
+  const muted = new Set(prefs.data.filter((p) => p.notifications_muted).map((p) => p.relationship_id));
 
   const connections: Connection[] = [];
   for (const m of members.data) {
     const pair = m.relationships;
     const person = m.profiles;
     if (!pair || !person) continue;
+    const status = pair.status === 'paused' || pair.status === 'ended' ? pair.status : 'active';
     connections.push({
       relationshipId: m.relationship_id,
       personId: m.user_id,
       label: named.get(m.user_id) ?? person.display_name,
       role: m.role === 'parent' ? 'parent' : 'child',
-      status: pair.status === 'paused' || pair.status === 'ended' ? pair.status : 'active',
+      status,
       since: pair.activated_at,
+      statusSince: status === 'active' ? pair.activated_at : (pair.status_changed_at ?? pair.activated_at),
+      endedMode:
+        pair.ended_mode === 'kept_history' || pair.ended_mode === 'withdrawn' ? pair.ended_mode : null,
+      timeZone: person.timezone,
+      muted: muted.has(m.relationship_id),
       bird: { color: person.bird_color, seed: person.bird_seed, extra: toExtra(person.bird_extra) },
     });
   }
-  connections.sort((a, b) => b.since.localeCompare(a.since));
+  // active pairs first, then paused, then ended; the newest first within each
+  connections.sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.since.localeCompare(a.since));
   return { ok: true, connections };
+}
+
+/** Who they are to you. */
+export function roleWords(role: Connection['role']): string {
+  return role === 'parent' ? 'Your parent' : 'Your son or daughter';
+}
+
+/** The time where they are, like "9:41 pm", or null if it is the same as yours or cannot be told. */
+export function theirTime(
+  theirZone: string,
+  yourZone: string,
+  now = new Date(),
+  locale?: string,
+): string | null {
+  if (!theirZone || theirZone === yourZone) return null;
+  try {
+    const at = (timeZone: string) =>
+      now.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', timeZone });
+    const theirs = at(theirZone);
+    // a different name for the same clock, like Toronto and New York
+    return theirs === at(yourZone) ? null : theirs;
+  } catch {
+    return null;
+  }
+}
+
+/** The line under their name. */
+export function connectionLine(c: Connection, yourZone: string, now = new Date(), locale?: string): string {
+  const day = (iso: string) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
+  if (c.status === 'paused') return `Paused since ${day(c.statusSince)}`;
+  if (c.status === 'ended') {
+    return c.endedMode === 'kept_history' ? 'Ended · you can both still read your history' : 'Ended';
+  }
+  const time = theirTime(c.timeZone, yourZone, now, locale);
+  return time
+    ? `${roleWords(c.role)} · it is ${time} for them`
+    : `${roleWords(c.role)} · ${sinceLine(c.since, now, locale).replace(/^Connected/, 'connected')}`;
+}
+
+/** What the sleeping and faded birds mean, when there are any. */
+export function birdsLegend(connections: Connection[]): string | null {
+  const paused = connections.some((c) => c.status === 'paused');
+  const ended = connections.some((c) => c.status === 'ended');
+  if (paused && ended) return 'A sleeping bird is paused, a faded one has ended.';
+  if (paused) return 'A sleeping bird is paused.';
+  if (ended) return 'A faded bird has ended.';
+  return null;
 }
 
 /** "Connected today", or "Connected since November" (with the year once it is a different one). */
