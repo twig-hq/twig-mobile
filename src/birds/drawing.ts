@@ -54,6 +54,8 @@ export const PEN = {
   tail: 'M 92 94 L 110 88 M 93 99 L 112 100 M 91 104 L 108 112',
   legs: 'M 50 118 L 48 127 M 68 118 L 70 127 M 41 129 L 48 127 L 53 130 M 63 129 L 70 127 L 75 130',
   eye: { cx: 41, cy: 62, r: 3.2 },
+  /** The eye shut, for a bird asleep: a paused pair. */
+  sleepingEye: 'M 36.5 61 Q 41 65.5 45.5 61',
 } as const;
 
 export const EXTRAS = ['none', 'headphones', 'flower', 'hat', 'bun', 'glasses'] as const;

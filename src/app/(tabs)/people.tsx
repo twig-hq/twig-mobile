@@ -2,25 +2,27 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { Egg } from '@/auth/Egg';
-import { Button, EmptyView, ErrorView, Icon, LoadingView } from '@/components';
+import { Button, ErrorView, Icon, LoadingView, Text } from '@/components';
 import { useInvites } from '@/invites/InvitesProvider';
+import { Perch } from '@/invites/Perch';
 import { WaitingList } from '@/invites/WaitingList';
 import { TabScreen } from '@/navigation/TabScreen';
 import { ConnectedList } from '@/people/ConnectedList';
-import { useConnections } from '@/people/connections';
+import { birdsLegend, useConnections } from '@/people/connections';
+import { FamilyTwig } from '@/people/FamilyTwig';
 import { useTheme } from '@/theme';
 
 const invite = () => router.push('/invite/new');
 const join = () => router.push('/invite/join');
 
-// Your people: the people you are connected with, and the ones you invited
-// who have not joined yet. Each pair's actions (rename, pause, end) arrive
-// with issue #33.
+// Your people: everyone you are paired with on one twig, then each pair
+// (active first, then paused, then ended) and the invites waiting to hatch.
+// Each pair's actions (rename, mute, pause, end) arrive with issue #33.
 export default function PeopleTab() {
   const t = useTheme();
   const { invites, problem, reload } = useInvites();
   const connected = useConnections();
+  const connections = connected.connections;
 
   // someone may have joined, or a code run out, since this tab last showed
   useFocusEffect(useCallback(() => reload(), [reload]));
@@ -31,38 +33,55 @@ export default function PeopleTab() {
   };
 
   let body;
-  if (invites === null || connected.connections === null) {
+  if (invites === null || connections === null) {
     body =
       problem || connected.problem ? (
         <ErrorView message="Your people didn't load. Check your connection and try again." onRetry={retry} />
       ) : (
         <LoadingView />
       );
-  } else if (invites.length === 0 && connected.connections.length === 0) {
+  } else if (invites.length === 0 && connections.length === 0) {
     body = (
-      <View style={[styles.center, { paddingBottom: t.space.xxxl, gap: t.space.xs }]}>
-        <EmptyView
-          art={<Egg size={64} wobble />}
-          title="No one here yet"
-          message="Invite a parent, or a son or daughter. Or join someone with the code they sent you."
-          action={{ label: 'Invite someone', onPress: invite }}
-        />
-        <View style={{ paddingHorizontal: t.gutter }}>
-          <Button label="I have an invite code" variant="plain" onPress={join} />
+      <View
+        style={[styles.center, { paddingHorizontal: t.gutter, paddingBottom: t.space.xl, gap: t.space.xl }]}
+      >
+        <Perch size={88} room accessibilityLabel="You, alone on your twig, with room for one more" />
+        <View style={{ gap: t.space.sm }}>
+          <Text variant="title" align="center" accessibilityRole="header">
+            It is quiet on your twig
+          </Text>
+          <Text color="textMuted" align="center">
+            Twig is for two. Invite a parent or your grown-up kid, or join with a code someone sent you.
+          </Text>
+        </View>
+        <View style={{ gap: t.space.md }}>
+          <Button label="Invite someone" onPress={invite} />
+          <Button label="I have a code" variant="secondary" onPress={join} />
         </View>
       </View>
     );
   } else {
+    const legend = birdsLegend(connections);
     body = (
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: t.gutter,
-          paddingTop: t.space.sm,
+          paddingTop: t.space.xs,
           paddingBottom: t.space.xxl,
           gap: t.space.xl,
         }}
       >
-        {connected.connections.length > 0 && <ConnectedList connections={connected.connections} />}
+        <FamilyTwig connections={connections} invites={invites} />
+        {connections.length > 0 && (
+          <View style={{ gap: t.space.sm + t.space.xxs }}>
+            <ConnectedList connections={connections} />
+            {legend && (
+              <Text variant="footnote" color="textMuted">
+                {legend}
+              </Text>
+            )}
+          </View>
+        )}
         {invites.length > 0 && <WaitingList invites={invites} />}
         <View style={{ gap: t.space.xs }}>
           <Button

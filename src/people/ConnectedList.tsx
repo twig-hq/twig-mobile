@@ -1,52 +1,64 @@
 import { StyleSheet, View } from 'react-native';
 
-import { Bird, birdColor } from '@/birds';
-import { Text } from '@/components';
+import { Icon, Text } from '@/components';
+import { deviceTimeZone } from '@/auth/emailCode';
+import { useSession } from '@/session';
 import { useTheme } from '@/theme';
 
-import { sinceLine, type Connection } from './connections';
+import { connectionLine, type Connection } from './connections';
+import { PersonBird } from './PersonBird';
 
-/** "Connected": the people you are paired with, each as their bird with what you call them. */
+/**
+ * The people you are paired with, active pairs first: their bird (asleep if
+ * paused, faded if ended), what you call them, and who they are to you or
+ * how the pair stands.
+ */
 export function ConnectedList({ connections }: { connections: Connection[] }) {
   const t = useTheme();
+  const yourZone = useSession().account?.timeZone ?? deviceTimeZone();
   return (
     <View style={{ gap: t.space.sm + t.space.xxs }}>
-      <Text variant="eyebrow" color="textMuted" accessibilityRole="header">
-        Connected
-      </Text>
-      {connections.map((c) => (
-        <View
-          key={c.relationshipId}
-          accessible
-          accessibilityLabel={`${c.label}. ${sinceLine(c.since)}`}
-          style={[
-            styles.row,
-            {
-              minHeight: 84,
-              gap: t.space.md,
-              paddingVertical: t.space.sm + t.space.xxs,
-              paddingLeft: t.space.sm + t.space.xxs,
-              paddingRight: t.space.md + t.space.xxs,
-              borderRadius: t.radius.lg - t.space.xxs,
-              backgroundColor: t.colors.surface,
-              borderWidth: StyleSheet.hairlineWidth,
-              borderColor: t.colors.border,
-            },
-          ]}
-        >
-          <View style={styles.bird}>
-            <Bird color={birdColor(c.bird)} seed={c.bird.seed} extra={c.bird.extra} size={48} />
+      {connections.map((c) => {
+        const line = connectionLine(c, yourZone);
+        return (
+          <View
+            key={c.relationshipId}
+            accessible
+            accessibilityLabel={`${c.label}${c.muted ? ', muted' : ''}. ${line}`}
+            style={[
+              styles.row,
+              {
+                minHeight: 84,
+                gap: t.space.md,
+                paddingVertical: t.space.sm + t.space.xxs,
+                paddingLeft: t.space.sm + t.space.xxs,
+                paddingRight: t.space.md + t.space.xxs,
+                borderRadius: t.radius.lg - t.space.xxs,
+                backgroundColor: t.colors.surface,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: t.colors.border,
+              },
+            ]}
+          >
+            <View style={styles.bird}>
+              <PersonBird person={c} size={48} />
+            </View>
+            <View style={[styles.words, { opacity: c.status === 'ended' ? 0.7 : 1 }]}>
+              <View style={[styles.name, { gap: t.space.xs + t.space.xxs }]}>
+                <Text variant="headline" numberOfLines={1} style={styles.shrink}>
+                  {c.label}
+                </Text>
+                {c.muted && (
+                  <Icon name="bellOff" color="textMuted" size={t.size.iconSmall - 2} strokeWidth={2} />
+                )}
+              </View>
+              <Text variant="footnote" color="textMuted">
+                {line}
+              </Text>
+            </View>
           </View>
-          <View style={styles.words}>
-            <Text variant="headline" numberOfLines={1}>
-              {c.label}
-            </Text>
-            <Text variant="footnote" color="textMuted">
-              {sinceLine(c.since)}
-            </Text>
-          </View>
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
@@ -55,4 +67,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   bird: { width: 52, alignItems: 'center' },
   words: { flex: 1, gap: 2 },
+  name: { flexDirection: 'row', alignItems: 'center' },
+  shrink: { flexShrink: 1 },
 });
