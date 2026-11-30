@@ -68,6 +68,9 @@ export function Sheet({ visible, onClose, title, children }: Props) {
           accessibilityViewIsModal
           onAccessibilityEscape={onClose}
           style={{
+            // a tall sheet stops below the status bar; put its body in a ScrollView to let it shrink
+            flexShrink: 1,
+            marginTop: insets.top + t.space.sm,
             transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }],
             paddingTop: t.space.md,
             paddingHorizontal: t.gutter,

@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon, Text } from '@/components';
 import { deviceTimeZone } from '@/auth/emailCode';
@@ -11,9 +11,15 @@ import { PersonBird } from './PersonBird';
 /**
  * The people you are paired with, active pairs first: their bird (asleep if
  * paused, faded if ended), what you call them, and who they are to you or
- * how the pair stands.
+ * how the pair stands. With `onOpen`, tapping a row opens that pair's sheet.
  */
-export function ConnectedList({ connections }: { connections: Connection[] }) {
+export function ConnectedList({
+  connections,
+  onOpen,
+}: {
+  connections: Connection[];
+  onOpen?: (c: Connection) => void;
+}) {
   const t = useTheme();
   const yourZone = useSession().account?.timeZone ?? deviceTimeZone();
   return (
@@ -21,11 +27,15 @@ export function ConnectedList({ connections }: { connections: Connection[] }) {
       {connections.map((c) => {
         const line = connectionLine(c, yourZone);
         return (
-          <View
+          <Pressable
             key={c.relationshipId}
+            disabled={!onOpen}
+            onPress={() => onOpen?.(c)}
             accessible
+            accessibilityRole={onOpen ? 'button' : undefined}
             accessibilityLabel={`${c.label}${c.muted ? ', muted' : ''}. ${line}`}
-            style={[
+            accessibilityHint={onOpen ? `What you can change for ${c.label}` : undefined}
+            style={({ pressed }) => [
               styles.row,
               {
                 minHeight: 84,
@@ -37,6 +47,7 @@ export function ConnectedList({ connections }: { connections: Connection[] }) {
                 backgroundColor: t.colors.surface,
                 borderWidth: StyleSheet.hairlineWidth,
                 borderColor: t.colors.border,
+                opacity: pressed ? 0.75 : 1,
               },
             ]}
           >
@@ -56,7 +67,8 @@ export function ConnectedList({ connections }: { connections: Connection[] }) {
                 {line}
               </Text>
             </View>
-          </View>
+            {onOpen && <Icon name="forward" color="textMuted" size={t.size.iconSmall} />}
+          </Pressable>
         );
       })}
     </View>

@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type ComponentRef,
+  type ReactNode,
 } from "react";
 import {
   Pressable,
@@ -25,12 +26,14 @@ type Props = Omit<TextInputProps, "style" | "placeholderTextColor"> & {
   hint?: string;
   /** Replaces the hint, outlines the field in the danger colour and is announced. */
   error?: string;
+  /** Something small inside the box on the right, like a Save button. */
+  trailing?: ReactNode;
 };
 
 type Input = ComponentRef<typeof TextInput>;
 
 export const TextField = forwardRef<Input, Props>(function TextField(
-  { label, hint, error, onFocus, onBlur, editable = true, ...input },
+  { label, hint, error, trailing, onFocus, onBlur, editable = true, ...input },
   ref,
 ) {
   const t = useTheme();
@@ -61,10 +64,13 @@ export const TextField = forwardRef<Input, Props>(function TextField(
         accessible={false}
         style={[
           styles.box,
+          trailing ? styles.row : null,
           {
             minHeight: t.size.control + t.space.xs,
             // the padding gives back what a thicker outline takes, so nothing moves
             paddingHorizontal: t.space.lg - border,
+            paddingRight: trailing ? t.space.sm - border : t.space.lg - border,
+            gap: trailing ? t.space.sm : 0,
             paddingVertical: t.space.sm - border,
             borderRadius: t.radius.sm,
             borderWidth: border,
@@ -74,47 +80,50 @@ export const TextField = forwardRef<Input, Props>(function TextField(
           },
         ]}
       >
-        <Text
-          variant="caption"
-          color="textMuted"
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        >
-          {label}
-        </Text>
-        <TextInput
-          ref={setRef}
-          {...input}
-          editable={editable}
-          accessibilityLabel={label}
-          accessibilityHint={error ?? hint}
-          accessibilityState={{ disabled: !editable }}
-          placeholderTextColor={t.colors.textSubtle}
-          selectionColor={t.colors.accent}
-          cursorColor={t.colors.accent}
-          onFocus={(e) => {
-            setFocused(true);
-            onFocus?.(e);
-          }}
-          onBlur={(e) => {
-            setFocused(false);
-            onBlur?.(e);
-          }}
-          style={[
-            // size and face from the body style; no line height, which
-            // misplaces single-line text on iOS
-            {
-              fontFamily: t.text.label.fontFamily,
-              fontSize: t.text.body.fontSize,
-              color: t.colors.text,
-            },
-            styles.input,
-          ]}
-        />
+        <View style={trailing ? styles.grow : null}>
+          <Text
+            variant="caption"
+            color="textMuted"
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+          >
+            {label}
+          </Text>
+          <TextInput
+            ref={setRef}
+            {...input}
+            editable={editable}
+            accessibilityLabel={label}
+            accessibilityHint={error ?? hint}
+            accessibilityState={{ disabled: !editable }}
+            placeholderTextColor={t.colors.textSubtle}
+            selectionColor={t.colors.accent}
+            cursorColor={t.colors.accent}
+            onFocus={(e) => {
+              setFocused(true);
+              onFocus?.(e);
+            }}
+            onBlur={(e) => {
+              setFocused(false);
+              onBlur?.(e);
+            }}
+            style={[
+              // size and face from the body style; no line height, which
+              // misplaces single-line text on iOS
+              {
+                fontFamily: t.text.label.fontFamily,
+                fontSize: t.text.body.fontSize,
+                color: t.colors.text,
+              },
+              styles.input,
+            ]}
+          />
+        </View>
+        {trailing}
       </Pressable>
       {error ? (
         <View
-          style={[styles.row, { gap: t.space.xs + t.space.xxs }]}
+          style={[styles.top, { gap: t.space.xs + t.space.xxs }]}
           accessible
           accessibilityLiveRegion="polite"
           accessibilityRole="alert"
@@ -137,6 +146,7 @@ export const TextField = forwardRef<Input, Props>(function TextField(
 const styles = StyleSheet.create({
   box: { justifyContent: "center" },
   input: { padding: 0, margin: 0, textAlignVertical: "center" },
-  row: { flexDirection: "row", alignItems: "flex-start" },
+  row: { flexDirection: "row", alignItems: "center" },
+  top: { flexDirection: "row", alignItems: "flex-start" },
   grow: { flex: 1 },
 });

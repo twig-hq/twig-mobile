@@ -26,8 +26,14 @@ export type Connection = {
   endedMode: 'kept_history' | 'withdrawn' | null;
   /** Their own time zone, from their profile. */
   timeZone: string;
+  /** The pair's time zone, which weekly questions and recaps follow. Either person can change it. */
+  pairTimeZone: string;
   /** You muted notifications from this pair. */
   muted: boolean;
+  /** You ended this pair and left it, so you see only your own posts. */
+  youLeft: boolean;
+  /** You blocked them. */
+  blocked: boolean;
   bird: BirdLook;
 };
 
@@ -37,10 +43,16 @@ export async function listConnections(me: string): Promise<{ ok: true; connectio
   const members = await supabase
     .from('relationship_members')
     .select(
-      'relationship_id, user_id, role, relationships(status, activated_at, status_changed_at, ended_mode), profiles(display_name, timezone, bird_seed, bird_color, bird_extra)',
+      'relationship_id, user_id, role, relationships(status, activated_at, status_changed_at, ended_mode, timezone), profiles(display_name, timezone, bird_seed, bird_color, bird_extra)',
     )
     .neq('user_id', me);
   if (members.error) return { ok: false, problem: problemOf(members) };
+  const mine = await supabase
+    .from('relationship_members')
+    .select('relationship_id, withdrawn_at')
+    .eq('user_id', me);
+  if (mine.error) return { ok: false, problem: problemOf(mine) };
+  const left = new Set(mine.data.filter((m) => m.withdrawn_at).map((m) => m.relationship_id));
   const labels = await supabase.from('contact_labels').select('contact_id, label').eq('owner_id', me);
   if (labels.error) return { ok: false, problem: problemOf(labels) };
   const named = new Map(labels.data.map((l) => [l.contact_id, l.label]));
@@ -50,6 +62,10 @@ export async function listConnections(me: string): Promise<{ ok: true; connectio
     .eq('user_id', me);
   if (prefs.error) return { ok: false, problem: problemOf(prefs) };
   const muted = new Set(prefs.data.filter((p) => p.notifications_muted).map((p) => p.relationship_id));
+  // row-level security shows only the blocks you made
+  const blocks = await supabase.from('blocks').select('blocked_id').eq('blocker_id', me);
+  if (blocks.error) return { ok: false, problem: problemOf(blocks) };
+  const blocked = new Set(blocks.data.map((b) => b.blocked_id));
 
   const connections: Connection[] = [];
   for (const m of members.data) {
@@ -68,7 +84,10 @@ export async function listConnections(me: string): Promise<{ ok: true; connectio
       endedMode:
         pair.ended_mode === 'kept_history' || pair.ended_mode === 'withdrawn' ? pair.ended_mode : null,
       timeZone: person.timezone,
+      pairTimeZone: pair.timezone,
       muted: muted.has(m.relationship_id),
+      youLeft: left.has(m.relationship_id),
+      blocked: blocked.has(m.user_id),
       bird: { color: person.bird_color, seed: person.bird_seed, extra: toExtra(person.bird_extra) },
     });
   }
@@ -106,7 +125,10 @@ export function connectionLine(c: Connection, yourZone: string, now = new Date()
   const day = (iso: string) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
   if (c.status === 'paused') return `Paused since ${day(c.statusSince)}`;
   if (c.status === 'ended') {
-    return c.endedMode === 'kept_history' ? 'Ended · you can both still read your history' : 'Ended';
+    if (c.endedMode === 'kept_history') return 'Ended · you can both still read your history';
+    return c.youLeft
+      ? 'You left · you can still read your own posts'
+      : 'Ended · you can still read your history';
   }
   const time = theirTime(c.timeZone, yourZone, now, locale);
   return time
@@ -161,4 +183,21 @@ export function useConnections() {
 
   const connections = previewing ? [] : loaded && loaded.me === me ? loaded.list : null;
   return { connections, problem: connections ? null : problem, reload };
+}
+
+/** A time zone as people say it: "America/Toronto" is "Toronto". */
+export function placeName(zone: string): string {
+  return (zone.split('/').pop() ?? zone).replace(/_/g, ' ');
+}
+
+/** The line under their name at the top of their sheet: "Your parent · since 14 October", or how the pair stands. */
+export function sheetLine(c: Connection, yourZone: string, now = new Date(), locale?: string): string {
+  if (c.status !== 'active') return connectionLine(c, yourZone, now, locale);
+  const day = new Date(c.since);
+  const when = day.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'long',
+    ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
+  return `${roleWords(c.role)} · since ${when}`;
 }

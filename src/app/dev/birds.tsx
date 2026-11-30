@@ -10,6 +10,8 @@ import type { Invite } from '@/invites/invites';
 import { ConnectedList } from '@/people/ConnectedList';
 import type { Connection } from '@/people/connections';
 import { FamilyTwig } from '@/people/FamilyTwig';
+import { pretendActions } from '@/people/pairs';
+import { PersonSheet } from '@/people/PersonSheet';
 import { birdColors, useTheme } from '@/theme';
 
 const DAY = 86400000;
@@ -27,7 +29,10 @@ const SAMPLE_PAIRS: Connection[] = [
     statusSince: ago(45),
     endedMode: null,
     timeZone: 'Europe/London',
+    pairTimeZone: 'America/Toronto',
     muted: false,
+    youLeft: false,
+    blocked: false,
     bird: { color: 'green', seed: 3, extra: 'flower' },
   },
   {
@@ -40,7 +45,10 @@ const SAMPLE_PAIRS: Connection[] = [
     statusSince: ago(26),
     endedMode: null,
     timeZone: 'America/Toronto',
+    pairTimeZone: 'America/Toronto',
     muted: true,
+    youLeft: false,
+    blocked: false,
     bird: { color: 'forest', seed: 21, extra: 'hat' },
   },
   {
@@ -53,8 +61,27 @@ const SAMPLE_PAIRS: Connection[] = [
     statusSince: ago(60),
     endedMode: 'kept_history',
     timeZone: 'America/Toronto',
+    pairTimeZone: 'America/Toronto',
     muted: false,
+    youLeft: false,
+    blocked: false,
     bird: { color: 'rose', seed: 34, extra: 'glasses' },
+  },
+  {
+    relationshipId: 'lee',
+    personId: 'lee',
+    label: 'Lee',
+    role: 'parent',
+    status: 'ended',
+    since: ago(300),
+    statusSince: ago(90),
+    endedMode: 'withdrawn',
+    timeZone: 'Australia/Sydney',
+    pairTimeZone: 'Australia/Sydney',
+    muted: false,
+    youLeft: true,
+    blocked: true,
+    bird: { color: 'gold', seed: 55, extra: 'bun' },
   },
 ];
 const SAMPLE_INVITE: Invite = {
@@ -71,6 +98,8 @@ export default function BirdsScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [seed, setSeed] = useState(23);
+  const [open, setOpen] = useState<{ person: Connection; count: number } | null>(null);
+  const [showing, setShowing] = useState(false);
   if (!__DEV__) return <Redirect href="/" />;
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
@@ -117,12 +146,28 @@ export default function BirdsScreen() {
         </View>
         <View style={{ gap: t.space.md }}>
           <Text variant="eyebrow" color="textMuted">
-            Your people: active, paused, ended, invited
+            Your people: active, paused, ended, invited (tap one; nothing is saved)
           </Text>
           <FamilyTwig connections={SAMPLE_PAIRS} invites={[SAMPLE_INVITE]} />
-          <ConnectedList connections={SAMPLE_PAIRS} />
+          <ConnectedList
+            connections={SAMPLE_PAIRS}
+            onOpen={(person) => {
+              setOpen({ person, count: (open?.count ?? 0) + 1 });
+              setShowing(true);
+            }}
+          />
         </View>
       </ScrollView>
+      {open && (
+        <PersonSheet
+          key={open.count}
+          person={open.person}
+          visible={showing}
+          onClose={() => setShowing(false)}
+          onChanged={() => {}}
+          actions={pretendActions}
+        />
+      )}
     </View>
   );
 }

@@ -31,6 +31,7 @@ export const contrastRules: readonly { fg: Role; bg: Role; min: number }[] = [
   { fg: 'onPrimary', bg: 'primary', min: 4.5 },
   { fg: 'danger', bg: 'background', min: 4.5 },
   { fg: 'danger', bg: 'surface', min: 4.5 },
+  { fg: 'danger', bg: 'surfaceSunken', min: 4.5 },
   { fg: 'onDanger', bg: 'danger', min: 4.5 },
   { fg: 'link', bg: 'background', min: 4.5 },
   { fg: 'link', bg: 'surface', min: 4.5 },
