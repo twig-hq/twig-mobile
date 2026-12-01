@@ -18,7 +18,7 @@ export type Connection = {
   /** Who they are in this pair. */
   role: 'parent' | 'child';
   status: 'active' | 'paused' | 'ended';
-  /** When the pair started. */
+  /** When the pair first started (resuming does not change it). */
   since: string;
   /** When it was paused or ended; the start for an active pair. */
   statusSince: string;
@@ -26,8 +26,16 @@ export type Connection = {
   endedMode: 'kept_history' | 'withdrawn' | null;
   /** Their own time zone, from their profile. */
   timeZone: string;
+  /** You paused it, so you can resume it on your own. */
+  pausedByYou: boolean;
+  /** A request to resume, reopen or come back: yours, waiting for them, or theirs, waiting for you. */
+  request: 'yours' | 'theirs' | null;
   /** You muted notifications from this pair. */
   muted: boolean;
+  /** You ended this pair and left it, so you see only your own posts. */
+  youLeft: boolean;
+  /** You blocked them. */
+  blocked: boolean;
   bird: BirdLook;
 };
 
@@ -37,10 +45,16 @@ export async function listConnections(me: string): Promise<{ ok: true; connectio
   const members = await supabase
     .from('relationship_members')
     .select(
-      'relationship_id, user_id, role, relationships(status, activated_at, status_changed_at, ended_mode), profiles(display_name, timezone, bird_seed, bird_color, bird_extra)',
+      'relationship_id, user_id, role, relationships(status, created_at, activated_at, status_changed_at, status_changed_by, ended_mode, reconnect_requested_by), profiles(display_name, timezone, bird_seed, bird_color, bird_extra)',
     )
     .neq('user_id', me);
   if (members.error) return { ok: false, problem: problemOf(members) };
+  const mine = await supabase
+    .from('relationship_members')
+    .select('relationship_id, withdrawn_at')
+    .eq('user_id', me);
+  if (mine.error) return { ok: false, problem: problemOf(mine) };
+  const left = new Set(mine.data.filter((m) => m.withdrawn_at).map((m) => m.relationship_id));
   const labels = await supabase.from('contact_labels').select('contact_id, label').eq('owner_id', me);
   if (labels.error) return { ok: false, problem: problemOf(labels) };
   const named = new Map(labels.data.map((l) => [l.contact_id, l.label]));
@@ -50,6 +64,10 @@ export async function listConnections(me: string): Promise<{ ok: true; connectio
     .eq('user_id', me);
   if (prefs.error) return { ok: false, problem: problemOf(prefs) };
   const muted = new Set(prefs.data.filter((p) => p.notifications_muted).map((p) => p.relationship_id));
+  // row-level security shows only the blocks you made
+  const blocks = await supabase.from('blocks').select('blocked_id').eq('blocker_id', me);
+  if (blocks.error) return { ok: false, problem: problemOf(blocks) };
+  const blocked = new Set(blocks.data.map((b) => b.blocked_id));
 
   const connections: Connection[] = [];
   for (const m of members.data) {
@@ -63,12 +81,16 @@ export async function listConnections(me: string): Promise<{ ok: true; connectio
       label: named.get(m.user_id) ?? person.display_name,
       role: m.role === 'parent' ? 'parent' : 'child',
       status,
-      since: pair.activated_at,
+      since: pair.created_at,
       statusSince: status === 'active' ? pair.activated_at : (pair.status_changed_at ?? pair.activated_at),
       endedMode:
         pair.ended_mode === 'kept_history' || pair.ended_mode === 'withdrawn' ? pair.ended_mode : null,
       timeZone: person.timezone,
+      pausedByYou: status === 'paused' && pair.status_changed_by === me,
+      request: !pair.reconnect_requested_by ? null : pair.reconnect_requested_by === me ? 'yours' : 'theirs',
       muted: muted.has(m.relationship_id),
+      youLeft: left.has(m.relationship_id),
+      blocked: blocked.has(m.user_id),
       bird: { color: person.bird_color, seed: person.bird_seed, extra: toExtra(person.bird_extra) },
     });
   }
@@ -104,9 +126,19 @@ export function theirTime(
 /** The line under their name. */
 export function connectionLine(c: Connection, yourZone: string, now = new Date(), locale?: string): string {
   const day = (iso: string) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
+  if (c.status !== 'active' && c.request === 'theirs') {
+    const what = c.status === 'paused' ? 'resume' : c.endedMode === 'withdrawn' ? 'come back' : 'reopen';
+    return `Wants to ${what} · tap to answer`;
+  }
+  if (c.status !== 'active' && c.request === 'yours') {
+    return `${c.status === 'paused' ? 'Paused' : 'Ended'} · waiting for them to say yes`;
+  }
   if (c.status === 'paused') return `Paused since ${day(c.statusSince)}`;
   if (c.status === 'ended') {
-    return c.endedMode === 'kept_history' ? 'Ended · you can both still read your history' : 'Ended';
+    if (c.endedMode === 'kept_history') return 'Ended · you can both still read your history';
+    return c.youLeft
+      ? 'You left · you can still read your own posts'
+      : 'Ended · you can still read your history';
   }
   const time = theirTime(c.timeZone, yourZone, now, locale);
   return time
@@ -161,4 +193,17 @@ export function useConnections() {
 
   const connections = previewing ? [] : loaded && loaded.me === me ? loaded.list : null;
   return { connections, problem: connections ? null : problem, reload };
+}
+
+/** The line under their name at the top of their sheet: "Your parent · since 14 October", or how the pair stands. */
+export function sheetLine(c: Connection, yourZone: string, now = new Date(), locale?: string): string {
+  // a request has its own line in the sheet
+  if (c.status !== 'active') return connectionLine({ ...c, request: null }, yourZone, now, locale);
+  const day = new Date(c.since);
+  const when = day.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'long',
+    ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
+  return `${roleWords(c.role)} · since ${when}`;
 }

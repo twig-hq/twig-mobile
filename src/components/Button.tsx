@@ -32,6 +32,8 @@ type Props = {
   icon?: ReactNode;
   /** Read by screen readers after the label, when the result is not obvious. */
   accessibilityHint?: string;
+  /** Danger-coloured text on a secondary or plain button: End or Block, before it is confirmed. */
+  danger?: boolean;
   style?: ViewStyle;
 };
 
@@ -43,6 +45,7 @@ export function Button({
   disabled = false,
   icon,
   accessibilityHint,
+  danger = false,
   style,
 }: Props) {
   const t = useTheme();
@@ -53,7 +56,11 @@ export function Button({
     destructive: { bg: t.colors.danger, fg: "onDanger" },
     plain: { bg: "transparent", fg: "link" },
   } as const;
-  const { bg, fg } = look[variant];
+  const { bg } = look[variant];
+  const fg =
+    danger && (variant === "secondary" || variant === "plain")
+      ? "danger"
+      : look[variant].fg;
   const plain = variant === "plain";
   const press = usePressScale();
 

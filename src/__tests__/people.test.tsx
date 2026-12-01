@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -49,7 +49,11 @@ function person(change: Partial<Connection> = {}): Connection {
     statusSince: '2026-10-14T10:00:00Z',
     endedMode: null,
     timeZone: 'America/Toronto',
+    pausedByYou: false,
+    request: null,
     muted: false,
+    youLeft: false,
+    blocked: false,
     bird: { color: 'green', seed: 3, extra: 'flower' },
     ...change,
   };
@@ -120,6 +124,11 @@ function query(result: unknown) {
   return q;
 }
 
+/** relationship_members: the other people with `.neq('user_id', me)`, your own rows with `.eq`. */
+function members(theirs: unknown, yours: unknown) {
+  return { select: () => ({ neq: () => query(theirs), eq: () => query(yours) }) };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockConnections.mockReturnValue([]);
@@ -127,7 +136,7 @@ beforeEach(() => {
 
 describe('reading your pairs', () => {
   it('reads each pair with what you call them, how it stands and whether you muted it', async () => {
-    const members = query({
+    const theirs = {
       data: [
         {
           relationship_id: 'r2',
@@ -135,9 +144,12 @@ describe('reading your pairs', () => {
           role: 'child',
           relationships: {
             status: 'paused',
-            activated_at: '2026-11-20T10:00:00Z',
+            created_at: '2026-11-20T10:00:00Z',
+            activated_at: '2026-11-22T10:00:00Z',
             status_changed_at: '2026-11-25T10:00:00Z',
+            status_changed_by: 'me',
             ended_mode: null,
+            reconnect_requested_by: null,
           },
           profiles: {
             display_name: 'Sam',
@@ -153,9 +165,12 @@ describe('reading your pairs', () => {
           role: 'parent',
           relationships: {
             status: 'active',
+            created_at: '2026-10-02T10:00:00Z',
             activated_at: '2026-10-02T10:00:00Z',
             status_changed_at: '2026-10-02T10:00:00Z',
+            status_changed_by: null,
             ended_mode: null,
+            reconnect_requested_by: 'dad',
           },
           profiles: {
             display_name: 'Robert',
@@ -168,7 +183,15 @@ describe('reading your pairs', () => {
       ],
       error: null,
       status: 200,
-    });
+    };
+    const yours = {
+      data: [
+        { relationship_id: 'r1', withdrawn_at: null },
+        { relationship_id: 'r2', withdrawn_at: null },
+      ],
+      error: null,
+      status: 200,
+    };
     const labels = query({ data: [{ contact_id: 'dad', label: 'Dad' }], error: null, status: 200 });
     const prefs = query({
       data: [
@@ -178,9 +201,14 @@ describe('reading your pairs', () => {
       error: null,
       status: 200,
     });
-    from.mockImplementation((table: string) =>
-      table === 'contact_labels' ? labels : table === 'relationship_preferences' ? prefs : members,
-    );
+    const blocks = query({ data: [{ blocked_id: 'sam' }], error: null, status: 200 });
+    const tables: Record<string, unknown> = {
+      relationship_members: members(theirs, yours),
+      contact_labels: labels,
+      relationship_preferences: prefs,
+      blocks,
+    };
+    from.mockImplementation((table: string) => tables[table]);
     const result = await listConnections('me');
     expect(result).toEqual({
       ok: true,
@@ -196,7 +224,11 @@ describe('reading your pairs', () => {
           statusSince: '2026-10-02T10:00:00Z',
           endedMode: null,
           timeZone: 'America/Toronto',
+          pausedByYou: false,
+          request: 'theirs',
           muted: false,
+          youLeft: false,
+          blocked: false,
           bird: { color: 'green', seed: 21, extra: 'hat' },
         },
         {
@@ -209,7 +241,11 @@ describe('reading your pairs', () => {
           statusSince: '2026-11-25T10:00:00Z',
           endedMode: null,
           timeZone: 'Europe/London',
+          pausedByYou: true,
+          request: null,
           muted: true,
+          youLeft: false,
+          blocked: true,
           bird: { color: null, seed: 7, extra: 'none' },
         },
       ],
@@ -217,7 +253,8 @@ describe('reading your pairs', () => {
   });
 
   it('says so when Twig cannot be reached', async () => {
-    from.mockReturnValue(query({ data: null, error: { code: '' }, status: 0 }));
+    const offline = { data: null, error: { code: '' }, status: 0 };
+    from.mockReturnValue({ select: () => ({ neq: () => query(offline) }) });
     expect(await listConnections('me')).toEqual({ ok: false, problem: 'offline' });
   });
 });
@@ -244,7 +281,24 @@ describe('the line under each name', () => {
     expect(connectionLine(person({ status: 'ended', endedMode: 'kept_history' }), 'UTC', NOW)).toBe(
       'Ended · you can both still read your history',
     );
-    expect(connectionLine(person({ status: 'ended', endedMode: 'withdrawn' }), 'UTC', NOW)).toBe('Ended');
+    expect(connectionLine(person({ status: 'ended', endedMode: 'withdrawn' }), 'UTC', NOW)).toBe(
+      'Ended · you can still read your history',
+    );
+    expect(
+      connectionLine(person({ status: 'ended', endedMode: 'withdrawn', youLeft: true }), 'UTC', NOW),
+    ).toBe('You left · you can still read your own posts');
+  });
+
+  it('says when someone is waiting for a yes', () => {
+    const asked = (change: Partial<Connection>) => connectionLine(person(change), 'UTC', NOW);
+    expect(asked({ status: 'paused', request: 'theirs' })).toBe('Wants to resume · tap to answer');
+    expect(asked({ status: 'ended', endedMode: 'kept_history', request: 'theirs' })).toBe(
+      'Wants to reopen · tap to answer',
+    );
+    expect(asked({ status: 'ended', endedMode: 'withdrawn', request: 'theirs' })).toBe(
+      'Wants to come back · tap to answer',
+    );
+    expect(asked({ status: 'paused', request: 'yours' })).toBe('Paused · waiting for them to say yes');
   });
 
   it('counts the time together', () => {
@@ -295,6 +349,18 @@ describe('Your people', () => {
     expect(screen.getByLabelText('Jo. Ended · you can both still read your history')).toBeTruthy();
     expect(screen.getByText('A sleeping bird is paused, a faded one has ended.')).toBeTruthy();
     expect(screen.getByRole('header', { name: 'Waiting to hatch' })).toBeTruthy();
+  });
+
+  it("opens a person's sheet when you tap them", async () => {
+    mockConnections.mockReturnValue([person()]);
+    await render(
+      <Wrap>
+        <PeopleTab />
+      </Wrap>,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: /^Mom\. Your parent/ }));
+    expect(screen.getByRole('header', { name: 'Mom' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rename Mom' })).toBeTruthy();
   });
 
   it('is quiet with no one on your twig yet, and offers both ways in', async () => {
