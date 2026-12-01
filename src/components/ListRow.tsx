@@ -13,8 +13,6 @@ type Props = {
   leading?: ReactNode;
   /** Something small on the right, like a status tag. Decorative. */
   trailing?: ReactNode;
-  /** The current choice, on the right before the chevron, like "Toronto". Read after the title. */
-  value?: string;
   /** Makes the row a button and shows a chevron. */
   onPress?: () => void;
   /** Makes the row an on/off switch. The whole row toggles it. */
@@ -33,7 +31,6 @@ export function ListRow({
   subtitle,
   leading,
   trailing,
-  value,
   onPress,
   toggle,
   destructive = false,
@@ -63,11 +60,6 @@ export function ListRow({
           {trailing}
         </View>
       )}
-      {value ? (
-        <Text variant="label" numberOfLines={1} style={styles.value}>
-          {value}
-        </Text>
-      ) : null}
       {toggle ? (
         <Switch
           value={toggle.value}
@@ -97,7 +89,7 @@ export function ListRow({
       opacity: disabled ? 0.5 : 1,
     },
   ];
-  const label = [value ? `${title}: ${value}` : title, subtitle].filter(Boolean).join(', ');
+  const label = subtitle ? `${title}, ${subtitle}` : title;
 
   if (toggle) {
     return (
@@ -137,5 +129,4 @@ export function ListRow({
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   text: { flex: 1 },
-  value: { flexShrink: 1, maxWidth: '45%' },
 });

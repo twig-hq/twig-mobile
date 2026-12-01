@@ -6,8 +6,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ToastProvider } from '@/components';
 import { supabase } from '@/lib/supabase';
 import { sheetLine, type Connection } from '@/people/connections';
-import { pairActions, type PairActions, type PairResult } from '@/people/pairs';
-import { PersonSheet, zoneChoices, type SheetStart } from '@/people/PersonSheet';
+import { pairActions, type BackResult, type PairActions, type PairResult } from '@/people/pairs';
+import { blockWords, PersonSheet } from '@/people/PersonSheet';
 import { SessionContext, type SessionValue } from '@/session';
 
 jest.mock('@/lib/supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }));
@@ -33,7 +33,8 @@ function person(change: Partial<Connection> = {}): Connection {
     statusSince: '2026-10-14T10:00:00Z',
     endedMode: null,
     timeZone: 'Europe/London',
-    pairTimeZone: 'America/Toronto',
+    pausedByYou: false,
+    request: null,
     muted: false,
     youLeft: false,
     blocked: false,
@@ -70,9 +71,10 @@ function fakeActions(): jest.Mocked<PairActions> {
   return {
     rename: jest.fn<Promise<PairResult>, [string, string]>(async () => ok),
     setMuted: jest.fn<Promise<PairResult>, [string, boolean]>(async () => ok),
-    setTimeZone: jest.fn<Promise<PairResult>, [string, string]>(async () => ok),
     pause: jest.fn<Promise<PairResult>, [string]>(async () => ok),
     end: jest.fn<Promise<PairResult>, [string, { leave: boolean; block: boolean }]>(async () => ok),
+    comeBack: jest.fn<Promise<BackResult>, [string]>(async () => ({ ok: true, now: 'requested' })),
+    notNow: jest.fn<Promise<PairResult>, [string]>(async () => ok),
     unblock: jest.fn<Promise<PairResult>, [string]>(async () => ok),
   };
 }
@@ -87,19 +89,12 @@ function Wrap({ children }: { children: ReactNode }) {
   );
 }
 
-async function open(p: Connection, actions = fakeActions(), start: SheetStart = 'person') {
+async function open(p: Connection, actions = fakeActions()) {
   const onClose = jest.fn();
   const onChanged = jest.fn();
   await render(
     <Wrap>
-      <PersonSheet
-        person={p}
-        visible
-        onClose={onClose}
-        onChanged={onChanged}
-        actions={actions}
-        start={start}
-      />
+      <PersonSheet person={p} visible onClose={onClose} onChanged={onChanged} actions={actions} />
     </Wrap>,
   );
   return { actions, onClose, onChanged };
@@ -138,24 +133,34 @@ describe('changing a pair in Twig', () => {
     expect(prefs.eq).toHaveBeenCalledWith('user_id', 'me');
   });
 
-  it('pauses, ends and sets the time zone through the database functions', async () => {
+  it('pauses, ends, comes back and says not now through the database functions', async () => {
     rpc.mockResolvedValue(done);
     const act = pairActions('me');
     await act.pause('r1');
-    await act.end('r1', { leave: true, block: true });
-    await act.setTimeZone('r1', 'Europe/London');
+    await act.end('r1', { leave: true, block: false });
+    await act.notNow('r1');
     expect(rpc.mock.calls).toEqual([
       ['pause_relationship', { p_relationship_id: 'r1' }],
-      ['end_relationship', { p_relationship_id: 'r1', p_withdraw: true, p_block: true }],
-      ['set_relationship_timezone', { p_relationship_id: 'r1', p_timezone: 'Europe/London' }],
+      ['end_relationship', { p_relationship_id: 'r1', p_withdraw: true, p_block: false }],
+      ['reconnect_relationship', { p_relationship_id: 'r1', p_accept: false }],
     ]);
   });
 
-  it('tells "offline" from "the other person changed it first"', async () => {
+  it('tells resuming straight away from asking', async () => {
+    rpc.mockResolvedValueOnce({ data: 'active', error: null, status: 200 });
+    expect(await pairActions('me').comeBack('r1')).toEqual({ ok: true, now: 'active' });
+    rpc.mockResolvedValueOnce({ data: 'requested', error: null, status: 200 });
+    expect(await pairActions('me').comeBack('r1')).toEqual({ ok: true, now: 'requested' });
+    expect(rpc).toHaveBeenCalledWith('reconnect_relationship', { p_relationship_id: 'r1' });
+  });
+
+  it('tells offline, changed first and refused apart', async () => {
     rpc.mockResolvedValueOnce({ data: null, error: { code: '' }, status: 0 });
     expect(await pairActions('me').pause('r1')).toEqual({ ok: false, problem: 'offline' });
     rpc.mockResolvedValueOnce({ data: null, error: { code: '22023' }, status: 400 });
     expect(await pairActions('me').pause('r1')).toEqual({ ok: false, problem: 'changed' });
+    rpc.mockResolvedValueOnce({ data: null, error: { code: '42501' }, status: 403 });
+    expect(await pairActions('me').comeBack('r1')).toEqual({ ok: false, problem: 'refused' });
   });
 
   it('unblocks only a block you made', async () => {
@@ -176,25 +181,31 @@ describe('the words', () => {
     );
   });
 
-  it('offers your time zone and theirs, and keeps the current one if it is neither', () => {
-    expect(zoneChoices('America/Toronto', 'America/Toronto', 'Europe/London', 'Mom')).toEqual([
-      { zone: 'America/Toronto', label: 'Toronto · yours' },
-      { zone: 'Europe/London', label: "London · Mom's" },
-    ]);
-    expect(zoneChoices('Europe/Paris', 'America/New_York', 'America/New_York', 'Dad')).toEqual([
-      { zone: 'America/New_York', label: 'New York · you both' },
-      { zone: 'Europe/Paris', label: 'Paris' },
-    ]);
+  it('says blocking an open pair ends it', () => {
+    expect(blockWords({ status: 'active', youLeft: false }, 'Mom')).toMatch(/^This ends your twig\./);
+    expect(blockWords({ status: 'ended', youLeft: true }, 'Mom')).toMatch(/you cannot ask to come back/);
   });
 });
 
-describe("one person's sheet", () => {
-  it('saves a new name, and only offers Save once it has changed', async () => {
-    const { actions, onChanged } = await open(person());
+describe("an active pair's sheet", () => {
+  it('shows only the name, mute, Pause, End and Block', async () => {
+    await open(person());
     expect(screen.getByRole('header', { name: 'Mom' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Save the name' })).toBeNull();
-    await fireEvent.changeText(screen.getByLabelText('What you call them'), 'Mama ');
-    await fireEvent.press(screen.getByRole('button', { name: 'Save the name' }));
+    expect(screen.getByRole('switch', { name: /^Mute notifications/ })).toBeTruthy();
+    expect(screen.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual([
+      'Rename Mom',
+      'Pause',
+      'End',
+      'Block Mom',
+    ]);
+  });
+
+  it('renames them from the pencil', async () => {
+    const { actions, onChanged } = await open(person());
+    await fireEvent.press(screen.getByRole('button', { name: 'Rename Mom' }));
+    expect(screen.getByRole('header', { name: 'What do you call Mom?' })).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Mama ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     expect(actions.rename).toHaveBeenCalledWith('p1', 'Mama');
     expect(onChanged).toHaveBeenCalled();
     expect(screen.getByRole('header', { name: 'Mama' })).toBeTruthy();
@@ -202,50 +213,33 @@ describe("one person's sheet", () => {
 
   it('will not save an empty name', async () => {
     const { actions } = await open(person());
-    await fireEvent.changeText(screen.getByLabelText('What you call them'), '   ');
-    await fireEvent.press(screen.getByRole('button', { name: 'Save the name' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Rename Mom' }));
+    await fireEvent.changeText(screen.getByLabelText('Name'), '   ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     expect(actions.rename).not.toHaveBeenCalled();
     expect(screen.getByText('Add a name, like Mom or Sam.')).toBeTruthy();
   });
 
-  it('mutes this pair', async () => {
-    const { actions } = await open(person());
-    await fireEvent.press(screen.getByRole('switch', { name: /^Mute notifications, For Mom only/ }));
-    expect(actions.setMuted).toHaveBeenCalledWith('r1', true);
-    expect(
-      screen.getByRole('switch', { name: /^Mute notifications/ }).props.accessibilityState,
-    ).toMatchObject({
-      checked: true,
-    });
-  });
-
-  it('puts the switch back if muting fails', async () => {
+  it('mutes this pair, and puts the switch back if that fails', async () => {
     const actions = fakeActions();
-    actions.setMuted.mockResolvedValue({ ok: false, problem: 'offline' });
+    actions.setMuted
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, problem: 'offline' });
     await open(person(), actions);
-    await fireEvent.press(screen.getByRole('switch', { name: /^Mute notifications/ }));
-    expect(
-      screen.getByRole('switch', { name: /^Mute notifications/ }).props.accessibilityState,
-    ).toMatchObject({
-      checked: false,
-    });
+    const mute = () => screen.getByRole('switch', { name: /^Mute notifications, For Mom only/ });
+    await fireEvent.press(mute());
+    expect(actions.setMuted).toHaveBeenCalledWith('r1', true);
+    expect(mute().props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(mute());
+    expect(mute().props.accessibilityState).toMatchObject({ checked: true });
     expect(screen.getByText("Can't reach Twig. Check your connection and try again.")).toBeTruthy();
-  });
-
-  it('moves the pair to their time zone', async () => {
-    const { actions } = await open(person());
-    await fireEvent.press(screen.getByRole('button', { name: /^Time zone: Toronto/ }));
-    expect(screen.getByRole('header', { name: 'Time zone for you and Mom' })).toBeTruthy();
-    await fireEvent.press(screen.getByRole('radio', { name: "London · Mom's" }));
-    expect(actions.setTimeZone).toHaveBeenCalledWith('r1', 'Europe/London');
-    expect(screen.getByRole('button', { name: /^Time zone: London/ })).toBeTruthy();
   });
 
   it('asks before pausing, and says the other person is not told', async () => {
     const { actions, onClose } = await open(person());
     await fireEvent.press(screen.getByRole('button', { name: 'Pause' }));
     expect(screen.getByRole('header', { name: 'Pause with Mom?' })).toBeTruthy();
-    expect(screen.getByText(/Mom will not get a notification/)).toBeTruthy();
+    expect(screen.getByText('Mom will not get a notification.')).toBeTruthy();
     expect(actions.pause).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByRole('button', { name: 'Pause' }));
     expect(actions.pause).toHaveBeenCalledWith('r1');
@@ -263,61 +257,91 @@ describe("one person's sheet", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('ends keeping the history unless you choose to leave, and can block too', async () => {
+  it('ends with one question, always keeping the history', async () => {
     const { actions } = await open(person());
     await fireEvent.press(screen.getByRole('button', { name: 'End' }));
     expect(screen.getByRole('header', { name: 'End your twig with Mom?' })).toBeTruthy();
-    expect(
-      screen.getByRole('radio', { name: /^End and keep our history/ }).props.accessibilityState,
-    ).toMatchObject({ checked: true });
-    await fireEvent.press(screen.getByRole('radio', { name: /^End and leave/ }));
-    await fireEvent.press(screen.getByRole('checkbox', { name: /^Also block Mom/ }));
-    await fireEvent.press(screen.getByRole('button', { name: 'End and block' }));
-    expect(actions.end).toHaveBeenCalledWith('r1', { leave: true, block: true });
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'End' }));
+    expect(actions.end).toHaveBeenCalledWith('r1', { leave: false, block: false });
   });
 
-  it('blocks an open pair by ending it, with Block already ticked', async () => {
-    await open(person());
+  it('blocks on its own, which ends the pair', async () => {
+    const { actions } = await open(person());
     await fireEvent.press(screen.getByRole('button', { name: 'Block Mom' }));
-    expect(screen.getByRole('header', { name: 'End your twig with Mom?' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'End and block' })).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Block Mom?' })).toBeTruthy();
+    expect(screen.getByText(/^This ends your twig\./)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Block' }));
+    expect(actions.end).toHaveBeenCalledWith('r1', { leave: false, block: true });
   });
+});
 
-  it('a paused pair can be ended, but not paused again or given a time zone', async () => {
-    await open(person({ status: 'paused', statusSince: '2026-11-02T10:00:00Z' }));
+describe('coming back', () => {
+  const paused = (change: Partial<Connection> = {}) =>
+    person({ status: 'paused', statusSince: '2026-11-02T10:00:00Z', ...change });
+
+  it('you paused it, so you can resume straight away', async () => {
+    const actions = fakeActions();
+    actions.comeBack.mockResolvedValue({ ok: true, now: 'active' });
+    const { onClose } = await open(paused({ pausedByYou: true }), actions);
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Time zone/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'End' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Resume' }));
+    expect(actions.comeBack).toHaveBeenCalledWith('r1');
+    expect(onClose).toHaveBeenCalled();
   });
 
-  it('from an ended pair you can still leave, or block', async () => {
+  it('they paused it, so you ask', async () => {
+    const { actions } = await open(paused());
+    expect(screen.getByText(/^Mom paused your twig/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ask to resume' }));
+    expect(actions.comeBack).toHaveBeenCalledWith('r1');
+  });
+
+  it('while you wait, you can cancel your request', async () => {
+    const { actions } = await open(paused({ request: 'yours' }));
+    expect(screen.getByText('You asked Mom. Waiting for them to say yes.')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel request' }));
+    expect(actions.notNow).toHaveBeenCalledWith('r1');
+  });
+
+  it('when they ask, you say yes or not now', async () => {
+    const { actions } = await open(person({ status: 'ended', endedMode: 'kept_history', request: 'theirs' }));
+    expect(screen.getByText(/^Mom wants to reopen your twig/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Say yes' }));
+    expect(actions.comeBack).toHaveBeenCalledWith('r1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Not now' }));
+    expect(actions.notNow).toHaveBeenCalledWith('r1');
+  });
+
+  it('an ended pair can be reopened, or left', async () => {
     const { actions } = await open(person({ status: 'ended', endedMode: 'kept_history' }));
+    expect(screen.getByRole('button', { name: 'Ask to reopen' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'End' })).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Leave this twig' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
     expect(screen.getByRole('header', { name: 'Leave your twig with Mom?' })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
     expect(actions.end).toHaveBeenCalledWith('r1', { leave: true, block: false });
   });
 
-  it('blocks an ended pair on its own', async () => {
-    const { actions } = await open(
-      person({ status: 'ended', endedMode: 'kept_history' }),
-      fakeActions(),
-      'block',
-    );
-    expect(screen.getByRole('header', { name: 'Block Mom?' })).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Block' }));
-    expect(actions.end).toHaveBeenCalledWith('r1', { leave: false, block: true });
+  it('only the one who left can ask to come back', async () => {
+    await open(person({ status: 'ended', endedMode: 'withdrawn' }));
+    expect(screen.getByText('Mom left, so only Mom can ask to come back.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Ask/ })).toBeNull();
   });
 
-  it('after you left and blocked them: no mute, and Unblock asks first', async () => {
+  it('after you left: ask to come back, and no mute', async () => {
+    await open(person({ status: 'ended', endedMode: 'withdrawn', youLeft: true }));
+    expect(screen.getByRole('button', { name: 'Ask to come back' })).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('a block stops any way back until you unblock, which asks first', async () => {
     const { actions } = await open(
       person({ status: 'ended', endedMode: 'withdrawn', youLeft: true, blocked: true }),
     );
-    expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Leave this twig' })).toBeNull();
-    expect(screen.getByText('You blocked Mom.')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Unblock' }));
+    expect(screen.queryByRole('button', { name: /^Ask/ })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Unblock Mom' }));
     expect(screen.getByRole('header', { name: 'Unblock Mom?' })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Unblock' }));
     expect(actions.unblock).toHaveBeenCalledWith('p1');

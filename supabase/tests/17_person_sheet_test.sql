@@ -1,9 +1,9 @@
--- What the person sheet writes straight to tables (src/people/pairs.ts):
--- renaming someone, muting one pair and unblocking. Pause, end, block and
--- the pair's time zone go through functions tested in 04_lifecycle_test.sql.
+-- What the person sheet does (src/people/pairs.ts): renaming someone, muting
+-- one pair, resuming a pause, blocking and unblocking. Asking to reconnect,
+-- reopen and rejoin are tested in 04_lifecycle_test.sql.
 begin;
 \ir _helpers.psql
-select plan(15);
+select plan(23);
 
 select tests.remember('sam', tests.new_user('Sam'));
 select tests.remember('mom', tests.new_user('Mom'));
@@ -50,6 +50,21 @@ select is((select array_agg(notifications_muted order by user_id = tests.v('sam'
             where relationship_id = tests.v('rel')),
           array[false, true], 'Mom cannot unmute it for Sam, and her own side is unchanged');
 
+-- Resuming: whoever paused can resume alone; the other person asks
+select tests.login(tests.v('sam'));
+select lives_ok($$select public.pause_relationship(tests.v('rel'))$$, 'Sam pauses');
+select is(public.reconnect_relationship(tests.v('rel')), 'active', 'and resumes on their own');
+select tests.logout();
+select is(tests.outbox(tests.v('mom'), 'reconnect_requested'), 0, 'Mom is not asked anything');
+select tests.login(tests.v('mom'));
+select lives_ok($$select public.pause_relationship(tests.v('rel'))$$, 'Mom pauses');
+select tests.login(tests.v('sam'));
+select is(public.reconnect_relationship(tests.v('rel')), 'requested', 'Sam did not pause it, so Sam asks');
+select tests.login(tests.v('mom'));
+select is(public.reconnect_relationship(tests.v('rel')), 'active', 'Mom says yes');
+select tests.login(tests.v('sam'));
+select is((select status from public.relationships where id = tests.v('rel')), 'active', 'active again');
+
 -- Blocking and unblocking
 select tests.login(tests.v('sam'));
 select lives_ok($$select public.end_relationship(tests.v('rel'), false, true)$$, 'Sam ends the pair and blocks Mom');
@@ -63,6 +78,8 @@ select is((select count(*)::int from public.blocks), 1, 'and cannot remove it');
 select tests.login(tests.v('sam'));
 delete from public.blocks where blocker_id = tests.v('sam') and blocked_id = tests.v('mom');
 select is((select count(*)::int from public.blocks), 0, 'Sam unblocks Mom');
+select is(public.reconnect_relationship(tests.v('rel')), 'requested',
+          'Sam ended it, but reopening still takes Mom''s yes');
 
 -- Someone outside the pair
 select tests.login(tests.v('eve'));

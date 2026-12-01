@@ -49,7 +49,8 @@ function person(change: Partial<Connection> = {}): Connection {
     statusSince: '2026-10-14T10:00:00Z',
     endedMode: null,
     timeZone: 'America/Toronto',
-    pairTimeZone: 'America/Toronto',
+    pausedByYou: false,
+    request: null,
     muted: false,
     youLeft: false,
     blocked: false,
@@ -143,10 +144,12 @@ describe('reading your pairs', () => {
           role: 'child',
           relationships: {
             status: 'paused',
-            activated_at: '2026-11-20T10:00:00Z',
+            created_at: '2026-11-20T10:00:00Z',
+            activated_at: '2026-11-22T10:00:00Z',
             status_changed_at: '2026-11-25T10:00:00Z',
+            status_changed_by: 'me',
             ended_mode: null,
-            timezone: 'Europe/London',
+            reconnect_requested_by: null,
           },
           profiles: {
             display_name: 'Sam',
@@ -162,10 +165,12 @@ describe('reading your pairs', () => {
           role: 'parent',
           relationships: {
             status: 'active',
+            created_at: '2026-10-02T10:00:00Z',
             activated_at: '2026-10-02T10:00:00Z',
             status_changed_at: '2026-10-02T10:00:00Z',
+            status_changed_by: null,
             ended_mode: null,
-            timezone: 'America/Toronto',
+            reconnect_requested_by: 'dad',
           },
           profiles: {
             display_name: 'Robert',
@@ -219,7 +224,8 @@ describe('reading your pairs', () => {
           statusSince: '2026-10-02T10:00:00Z',
           endedMode: null,
           timeZone: 'America/Toronto',
-          pairTimeZone: 'America/Toronto',
+          pausedByYou: false,
+          request: 'theirs',
           muted: false,
           youLeft: false,
           blocked: false,
@@ -235,7 +241,8 @@ describe('reading your pairs', () => {
           statusSince: '2026-11-25T10:00:00Z',
           endedMode: null,
           timeZone: 'Europe/London',
-          pairTimeZone: 'Europe/London',
+          pausedByYou: true,
+          request: null,
           muted: true,
           youLeft: false,
           blocked: true,
@@ -277,9 +284,21 @@ describe('the line under each name', () => {
     expect(connectionLine(person({ status: 'ended', endedMode: 'withdrawn' }), 'UTC', NOW)).toBe(
       'Ended · you can still read your history',
     );
-    expect(connectionLine(person({ status: 'ended', endedMode: 'withdrawn', youLeft: true }), 'UTC', NOW)).toBe(
-      'You left · you can still read your own posts',
+    expect(
+      connectionLine(person({ status: 'ended', endedMode: 'withdrawn', youLeft: true }), 'UTC', NOW),
+    ).toBe('You left · you can still read your own posts');
+  });
+
+  it('says when someone is waiting for a yes', () => {
+    const asked = (change: Partial<Connection>) => connectionLine(person(change), 'UTC', NOW);
+    expect(asked({ status: 'paused', request: 'theirs' })).toBe('Wants to resume · tap to answer');
+    expect(asked({ status: 'ended', endedMode: 'kept_history', request: 'theirs' })).toBe(
+      'Wants to reopen · tap to answer',
     );
+    expect(asked({ status: 'ended', endedMode: 'withdrawn', request: 'theirs' })).toBe(
+      'Wants to come back · tap to answer',
+    );
+    expect(asked({ status: 'paused', request: 'yours' })).toBe('Paused · waiting for them to say yes');
   });
 
   it('counts the time together', () => {
@@ -341,7 +360,7 @@ describe('Your people', () => {
     );
     await fireEvent.press(screen.getByRole('button', { name: /^Mom\. Your parent/ }));
     expect(screen.getByRole('header', { name: 'Mom' })).toBeTruthy();
-    expect(screen.getByLabelText('What you call them')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rename Mom' })).toBeTruthy();
   });
 
   it('is quiet with no one on your twig yet, and offers both ways in', async () => {

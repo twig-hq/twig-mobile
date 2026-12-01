@@ -18,7 +18,7 @@ export type Connection = {
   /** Who they are in this pair. */
   role: 'parent' | 'child';
   status: 'active' | 'paused' | 'ended';
-  /** When the pair started. */
+  /** When the pair first started (resuming does not change it). */
   since: string;
   /** When it was paused or ended; the start for an active pair. */
   statusSince: string;
@@ -26,8 +26,10 @@ export type Connection = {
   endedMode: 'kept_history' | 'withdrawn' | null;
   /** Their own time zone, from their profile. */
   timeZone: string;
-  /** The pair's time zone, which weekly questions and recaps follow. Either person can change it. */
-  pairTimeZone: string;
+  /** You paused it, so you can resume it on your own. */
+  pausedByYou: boolean;
+  /** A request to resume, reopen or come back: yours, waiting for them, or theirs, waiting for you. */
+  request: 'yours' | 'theirs' | null;
   /** You muted notifications from this pair. */
   muted: boolean;
   /** You ended this pair and left it, so you see only your own posts. */
@@ -43,7 +45,7 @@ export async function listConnections(me: string): Promise<{ ok: true; connectio
   const members = await supabase
     .from('relationship_members')
     .select(
-      'relationship_id, user_id, role, relationships(status, activated_at, status_changed_at, ended_mode, timezone), profiles(display_name, timezone, bird_seed, bird_color, bird_extra)',
+      'relationship_id, user_id, role, relationships(status, created_at, activated_at, status_changed_at, status_changed_by, ended_mode, reconnect_requested_by), profiles(display_name, timezone, bird_seed, bird_color, bird_extra)',
     )
     .neq('user_id', me);
   if (members.error) return { ok: false, problem: problemOf(members) };
@@ -79,12 +81,13 @@ export async function listConnections(me: string): Promise<{ ok: true; connectio
       label: named.get(m.user_id) ?? person.display_name,
       role: m.role === 'parent' ? 'parent' : 'child',
       status,
-      since: pair.activated_at,
+      since: pair.created_at,
       statusSince: status === 'active' ? pair.activated_at : (pair.status_changed_at ?? pair.activated_at),
       endedMode:
         pair.ended_mode === 'kept_history' || pair.ended_mode === 'withdrawn' ? pair.ended_mode : null,
       timeZone: person.timezone,
-      pairTimeZone: pair.timezone,
+      pausedByYou: status === 'paused' && pair.status_changed_by === me,
+      request: !pair.reconnect_requested_by ? null : pair.reconnect_requested_by === me ? 'yours' : 'theirs',
       muted: muted.has(m.relationship_id),
       youLeft: left.has(m.relationship_id),
       blocked: blocked.has(m.user_id),
@@ -123,6 +126,13 @@ export function theirTime(
 /** The line under their name. */
 export function connectionLine(c: Connection, yourZone: string, now = new Date(), locale?: string): string {
   const day = (iso: string) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
+  if (c.status !== 'active' && c.request === 'theirs') {
+    const what = c.status === 'paused' ? 'resume' : c.endedMode === 'withdrawn' ? 'come back' : 'reopen';
+    return `Wants to ${what} · tap to answer`;
+  }
+  if (c.status !== 'active' && c.request === 'yours') {
+    return `${c.status === 'paused' ? 'Paused' : 'Ended'} · waiting for them to say yes`;
+  }
   if (c.status === 'paused') return `Paused since ${day(c.statusSince)}`;
   if (c.status === 'ended') {
     if (c.endedMode === 'kept_history') return 'Ended · you can both still read your history';
@@ -185,14 +195,10 @@ export function useConnections() {
   return { connections, problem: connections ? null : problem, reload };
 }
 
-/** A time zone as people say it: "America/Toronto" is "Toronto". */
-export function placeName(zone: string): string {
-  return (zone.split('/').pop() ?? zone).replace(/_/g, ' ');
-}
-
 /** The line under their name at the top of their sheet: "Your parent · since 14 October", or how the pair stands. */
 export function sheetLine(c: Connection, yourZone: string, now = new Date(), locale?: string): string {
-  if (c.status !== 'active') return connectionLine(c, yourZone, now, locale);
+  // a request has its own line in the sheet
+  if (c.status !== 'active') return connectionLine({ ...c, request: null }, yourZone, now, locale);
   const day = new Date(c.since);
   const when = day.toLocaleDateString(locale, {
     day: 'numeric',

@@ -8,8 +8,6 @@ import { Text } from './Text';
 
 type Props = {
   label: string;
-  /** A line under the label that says what the answer means. ChoiceRow only. */
-  detail?: string;
   selected: boolean;
   onPress: () => void;
   /** radio: one of a group (the default). checkbox: any number can be on. */
@@ -17,7 +15,7 @@ type Props = {
 };
 
 /** One full-width answer in a list of answers. Put radios in a View with `accessibilityRole="radiogroup"`. */
-export function ChoiceRow({ label, detail, selected, onPress, kind = 'radio' }: Props) {
+export function ChoiceRow({ label, selected, onPress, kind = 'radio' }: Props) {
   const t = useTheme();
   const dot = t.size.icon;
   const press = usePressScale();
@@ -28,7 +26,7 @@ export function ChoiceRow({ label, detail, selected, onPress, kind = 'radio' }: 
         {...press.handlers}
         onPress={onPress}
         accessibilityRole={kind}
-        accessibilityLabel={detail ? `${label}, ${detail}` : label}
+        accessibilityLabel={label}
         accessibilityState={{ checked: selected }}
         style={({ pressed }) => [
           styles.row,
@@ -46,18 +44,9 @@ export function ChoiceRow({ label, detail, selected, onPress, kind = 'radio' }: 
           },
         ]}
       >
-        {detail ? (
-          <View style={[styles.grow, { gap: t.space.xxs }]}>
-            <Text variant="headline">{label}</Text>
-            <Text variant="footnote" color="textMuted">
-              {detail}
-            </Text>
-          </View>
-        ) : (
-          <Text variant="headline" style={styles.grow}>
-            {label}
-          </Text>
-        )}
+        <Text variant="headline" style={styles.grow}>
+          {label}
+        </Text>
         <View
           style={[
             styles.dot,
